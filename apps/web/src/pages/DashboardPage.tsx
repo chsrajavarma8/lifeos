@@ -89,9 +89,19 @@ function WeeksWidget({ local, today }: { local: DateTime; today: string }) {
   );
 }
 
+/** Only the clock ticks every second; the rest of the dashboard updates once a minute. */
+function LiveClock({ tz }: { tz: string }) {
+  const local = DateTime.fromJSDate(useNow(1000)).setZone(tz);
+  return (
+    <p className="mt-3 text-5xl font-extrabold tabular-nums tracking-tight text-ink sm:text-6xl" aria-label={`Time ${local.toFormat('h:mm a')}`}>
+      {local.toFormat('HH:mm')}<span className="text-2xl font-bold text-ink-faint sm:text-3xl">:{local.toFormat('ss')}</span>
+    </p>
+  );
+}
+
 export function DashboardPage() {
   const me = useMe();
-  const now = useNow(1000);
+  const now = useNow(30_000);
   const tz = me.data?.profile.timeZone ?? 'Asia/Kolkata';
   const local = DateTime.fromJSDate(now).setZone(tz);
   const today = todayLocal(tz, now);
@@ -108,7 +118,7 @@ export function DashboardPage() {
       <div aria-hidden className="pointer-events-none absolute -bottom-24 left-10 size-56 rounded-full bg-health/25 blur-3xl" />
       <p className="text-sm font-medium text-ink-muted">{local.toFormat('cccc, d LLLL yyyy')}</p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">{en.dashboard.greeting[greetingPart(tz, now)]}{name ? `, ${name}` : ''}</h1>
-      <p className="mt-3 text-5xl font-extrabold tabular-nums tracking-tight text-ink sm:text-6xl" aria-label={`Time ${local.toFormat('h:mm a')}`}>{local.toFormat('HH:mm')}<span className="text-2xl font-bold text-ink-faint sm:text-3xl">:{local.toFormat('ss')}</span></p>
+      <LiveClock tz={tz} />
     </Reveal>
   );
 

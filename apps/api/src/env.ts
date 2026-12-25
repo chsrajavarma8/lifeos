@@ -7,7 +7,7 @@ const bool = z
 const schema = z.object({
   // On Vercel (VERCEL_ENV is set at runtime) production is the default, so NODE_ENV need not be set there;
   // setting NODE_ENV=production in Vercel would also make npm skip the build tools.
-  NODE_ENV: z.enum(['development', 'test', 'production']).default(process.env.VERCEL_ENV ? 'production' : 'development'),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default(process.env.VERCEL || process.env.VERCEL_ENV ? 'production' : 'development'),
   PORT: z.coerce.number().int().positive().default(4000),
   /** Interface to listen on. 127.0.0.1 keeps the app reachable from this computer only. */
   HOST: z.string().default('127.0.0.1'),
@@ -20,7 +20,8 @@ const schema = z.object({
   REGISTER_RATE_LIMIT: z.coerce.number().int().min(1).max(100000).default(10),
   /** Requests per minute per client across the API. */
   API_RATE_LIMIT: z.coerce.number().int().min(60).max(100000).default(600),
-  APP_URL: z.url().default('http://localhost:5173'),
+  // On Vercel, defaults to the project's production address so Google sign-in redirects back correctly.
+  APP_URL: z.url().default(process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:5173'),
   DATABASE_URL: z.string().min(1),
   /** 32 bytes, base64. Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))" */
   TOKEN_ENCRYPTION_KEY: z
@@ -28,7 +29,8 @@ const schema = z.object({
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'Must be 32 bytes, base64-encoded'),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   ALLOW_REGISTRATION: bool.default(true),
-  TRUST_PROXY: bool.default(false),
+  // Vercel always sits in front of the app: trust its proxy so rate limits see the real visitor.
+  TRUST_PROXY: bool.default(Boolean(process.env.VERCEL)),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /** Directory of the built web app to serve in production (optional). */
   WEB_DIST_DIR: z.string().optional(),

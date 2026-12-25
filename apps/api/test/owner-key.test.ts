@@ -56,3 +56,13 @@ describe('private link (hosted single-user mode)', () => {
     await request(local).get('/api/auth/me').set('Host', '127.0.0.1:4000').expect(200);
   });
 });
+
+describe('serverless database pool', () => {
+  it('limits each Vercel instance to one connection unless the URL already sets it', async () => {
+    const { databaseUrl } = await import('../src/lib/prisma');
+    expect(databaseUrl('postgresql://u:p@h:5432/db', true)).toBe('postgresql://u:p@h:5432/db?connection_limit=1&pool_timeout=20');
+    expect(databaseUrl('postgresql://u:p@h:5432/db?schema=public', true)).toBe('postgresql://u:p@h:5432/db?schema=public&connection_limit=1&pool_timeout=20');
+    expect(databaseUrl('postgresql://u:p@h/db?connection_limit=5', true)).toBe('postgresql://u:p@h/db?connection_limit=5');
+    expect(databaseUrl('postgresql://u:p@h/db', false)).toBe('postgresql://u:p@h/db');
+  });
+});

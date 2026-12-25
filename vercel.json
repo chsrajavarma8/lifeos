@@ -16,7 +16,7 @@
       "outputDirectory": "dist",
       "rewrites": [
         {
-          "source": "/((?!assets/|favicon\\.svg$|robots\\.txt$|manifest\\.webmanifest$).*)",
+          "source": "/((?!assets/|favicon\\.svg).*)",
           "destination": "/index.html"
         }
       ],
