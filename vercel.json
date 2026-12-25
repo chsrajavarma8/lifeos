@@ -5,13 +5,13 @@
       "root": "apps/api",
       "framework": "express",
       "entrypoint": "src/vercel.ts",
-      "installCommand": "cd ../.. && npm ci",
+      "installCommand": "cd ../.. && npm ci --include=dev",
       "buildCommand": "node scripts/check-db-url.mjs && npx prisma generate && npx prisma migrate deploy"
     },
     "web": {
       "root": "apps/web",
       "framework": "vite",
-      "installCommand": "cd ../.. && npm ci",
+      "installCommand": "cd ../.. && npm ci --include=dev",
       "buildCommand": "npx vite build",
       "outputDirectory": "dist",
       "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
