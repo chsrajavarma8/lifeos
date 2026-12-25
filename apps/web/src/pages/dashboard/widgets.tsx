@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { DateTime } from 'luxon';
 import {
@@ -6,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/queries';
 import { useTodaySaver } from '../../lib/todaySaver';
-import { Button, Dropdown, InfoTip, Modal, cx, useToast } from '../../components/ui';
+import { Button, Dropdown, InfoTip, cx, useToast } from '../../components/ui';
 
 /** A dashboard card: 12px padding, a 16px title, and the same height as the others in its row. */
 export function Widget({ to, title, icon, tone, className, info, children, aside }: {
@@ -559,8 +560,8 @@ export interface DashHealth { weightKg: number | null; weighedAt: string | null;
 /** Label / value pairs for the detail cards. */
 function Facts({ rows }: { rows: Array<[string, string]> }) {
   return (
-    <dl className="grid grid-cols-2 gap-2">
-      {rows.map(([k, v]) => <div key={k} className="rounded-xl bg-white/70 px-3 py-2"><dt className="text-xs text-ink-muted">{k}</dt><dd className="font-semibold tabular-nums text-ink">{v}</dd></div>)}
+    <dl className="grid grid-cols-2 gap-1.5">
+      {rows.map(([k, v]) => <div key={k} className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-[11px] text-ink-muted">{k}</dt><dd className="text-sm font-semibold tabular-nums text-ink">{v}</dd></div>)}
     </dl>
   );
 }
@@ -569,18 +570,69 @@ function Facts({ rows }: { rows: Array<[string, string]> }) {
 function DayBars({ title, rows, color, target }: { title: string; rows: Array<{ label: string; value: number | null; text: (v: number) => string }>; color: string; target: number | null }) {
   const max = Math.max(1, target ?? 0, ...rows.map((r) => r.value ?? 0));
   return (
-    <div className="mt-4">
-      <h3 className="mb-1.5 text-sm font-semibold text-ink">{title}</h3>
-      <ul className="space-y-1">
+    <div className="mt-2.5">
+      <h3 className="mb-1 text-xs font-semibold text-ink">{title}</h3>
+      <ul className="space-y-0.5">
         {rows.map((r) => (
           <li key={r.label} className="flex items-center gap-2 text-xs">
-            <span className="w-14 shrink-0 text-ink-muted">{r.label}</span>
-            <span aria-hidden className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/70"><span className={cx('block h-full origin-left rounded-full', color)} style={{ transform: `scaleX(${r.value ? r.value / max : 0})` }} /></span>
-            <span className="w-20 shrink-0 text-right tabular-nums text-ink">{r.value === null ? 'No data' : r.text(r.value)}</span>
+            <span className="w-12 shrink-0 text-[11px] text-ink-muted">{r.label}</span>
+            <span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"><span className={cx('block h-full origin-left rounded-full', color)} style={{ transform: `scaleX(${r.value ? r.value / max : 0})` }} /></span>
+            <span className="w-16 shrink-0 text-right text-[11px] tabular-nums text-ink">{r.value === null ? 'No data' : r.text(r.value)}</span>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * A small card that springs out of the ring it belongs to (above it, or below when there is no room), with a
+ * pointer at the ring. Mouse: opens on hover and stays while the pointer is on the ring or the card. Keyboard:
+ * opens on focus. Touch: tap the ring; tap elsewhere or Esc closes. Transform and opacity only.
+ */
+function RingCard(props: { anchor: HTMLElement | null; open: boolean; id: string; title: string; onKeep: () => void; onLeave: () => void; onClose: () => void; children: ReactNode }) {
+  // Mounted fresh on each open, so it always starts from its closed pose and springs out.
+  return props.open && props.anchor ? <RingCardBody {...props} key={props.title} anchor={props.anchor} /> : null;
+}
+
+function RingCardBody({ anchor, id, title, onKeep, onLeave, onClose, children }: {
+  anchor: HTMLElement; id: string; title: string; onKeep: () => void; onLeave: () => void; onClose: () => void; children: ReactNode;
+}) {
+  const card = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; arrow: number; below: boolean } | null>(null);
+  const [shown, setShown] = useState(false);
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.getBoundingClientRect();
+      const w = card.current?.offsetWidth ?? 280;
+      const h = card.current?.offsetHeight ?? 240;
+      const below = a.top - h - 12 < 8;
+      const left = Math.min(Math.max(8, a.left + a.width / 2 - w / 2), window.innerWidth - w - 8);
+      setPos({ top: below ? a.bottom + 10 : a.top - h - 10, left, arrow: a.left + a.width / 2 - left, below });
+    };
+    place();
+    const raf = requestAnimationFrame(() => { place(); setShown(true); });
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+  }, [anchor]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const outside = (e: PointerEvent) => { const t = e.target as Node; if (!card.current?.contains(t) && !anchor.contains(t)) onClose(); };
+    document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', outside);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', outside); };
+  }, [anchor, onClose]);
+  return createPortal(
+    <div ref={card} id={id} role="tooltip" onPointerEnter={onKeep} onPointerLeave={onLeave}
+      data-state={shown && pos ? 'open' : 'closed'} data-side={pos?.below ? 'bottom' : 'top'}
+      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ['--arrow' as string]: `${pos?.arrow ?? 140}px` }}
+      className="ring-card fixed z-[60] w-[min(18rem,calc(100vw-16px))] rounded-2xl border border-slate-200 bg-white p-3 text-ink shadow-xl">
+      <span aria-hidden className="ring-card-arrow" />
+      <p className="mb-2 flex items-baseline justify-between gap-2"><span className="text-sm font-semibold">{title}</span><span className="text-[11px] text-ink-muted">Today</span></p>
+      <div className="scroll-thin max-h-72 overflow-y-auto">{children}</div>
+    </div>,
+    document.body,
   );
 }
 
@@ -620,6 +672,17 @@ export function HealthWidget({ date, water, steps, checklist, food, health, time
   ];
   const met = rings.filter((r) => r.pct !== null && r.pct >= 100 && r.label !== 'Food').length;
   const [open, setOpen] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const cardId = useId();
+  const timer = useRef<number | undefined>(undefined);
+  const lastPointer = useRef<string>('mouse');
+  const show = (label: string, el: HTMLElement, delay = 0) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { setAnchor(el); setOpen(label); }, delay);
+  };
+  const hide = (delay = 0) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setOpen(null), delay); };
+  const keep = () => window.clearTimeout(timer.current);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const day = (d: string) => (d === date ? 'Today' : DateTime.fromISO(d).toFormat('ccc d'));
   const detail = (label: string): ReactNode => {
     if (label === 'Water') return (
@@ -665,7 +728,13 @@ export function HealthWidget({ date, water, steps, checklist, food, health, time
       <ul className="grid flex-1 grid-cols-2 content-center gap-3 sm:grid-cols-4">
         {rings.map((r) => (
           <li key={r.label}>
-            <button type="button" onClick={() => setOpen(r.label)} aria-haspopup="dialog" aria-label={`${r.label} details: ${r.sub}`}
+            <button type="button" aria-label={`${r.label}: ${r.sub}. Show details`} aria-expanded={open === r.label} aria-describedby={open === r.label ? cardId : undefined}
+              onPointerDown={(e) => { lastPointer.current = e.pointerType; }}
+              onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(r.label, e.currentTarget, 120); }}
+              onPointerLeave={(e) => { if (e.pointerType === 'mouse') hide(180); }}
+              onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) show(r.label, e.currentTarget); }}
+              onBlur={() => hide(120)}
+              onClick={(e) => { if (lastPointer.current !== 'mouse') { if (open === r.label) setOpen(null); else show(r.label, e.currentTarget); } }}
               className="flex w-full flex-col items-center rounded-xl py-1 text-center transition-[background-color,transform] hover:bg-white/50 active:scale-95">
               <Ring pct={r.pct} color={r.color} label={`${r.label}: ${r.sub}`}>
                 <span className="text-sm font-extrabold tabular-nums text-ink">{r.centre}</span>
@@ -681,9 +750,9 @@ export function HealthWidget({ date, water, steps, checklist, food, health, time
         {health.bmi !== null && <span>BMI <b className="text-ink">{health.bmi}</b></span>}
         <span>Calories are estimates</span>
       </p>
-      <Modal open={open !== null} onClose={() => setOpen(null)} title={open ?? ''} description={DateTime.fromISO(date).toFormat('cccc d LLLL')}>
+      <RingCard anchor={anchor} open={open !== null} id={cardId} title={open ?? ''} onKeep={keep} onLeave={() => hide(180)} onClose={() => setOpen(null)}>
         {open && detail(open)}
-      </Modal>
+      </RingCard>
     </Widget>
   );
 }
@@ -732,7 +801,7 @@ export function TimetableWidget({ items, timeZone, className }: { items: DashTim
   );
 }
 
-// ── Streak: days in a row with at least one activity done, with a living flame ──
+// ── Streak: days in a row with at least one activity done — a living flame and the count ──
 
 export interface DashStreak {
   before: number; longest: number; todayDone: boolean;
@@ -761,55 +830,19 @@ function Flame({ lit, size = 64, burst = 0 }: { lit: boolean; size?: number; bur
   );
 }
 
-const MiniFlame = ({ lit }: { lit: boolean }) => (
-  <svg aria-hidden viewBox="0 0 64 80" className="h-5 w-4">
-    <path d="M32 4 C36 18 52 26 52 48 C52 64 43 74 32 74 C21 74 12 64 12 48 C12 36 19 30 22 22 C24 30 27 33 30 34 C28 22 30 12 32 4 Z" fill={lit ? '#f97316' : '#cbd5e1'} />
-    {lit && <path d="M32 34 C35 42 42 47 42 57 C42 66 37 71 32 71 C27 71 22 66 22 57 C22 51 25 48 27 44 C28 49 30 50 31 50 C30 44 30 39 32 34 Z" fill="#fde68a" />}
-  </svg>
-);
 
-export function StreakWidget({ date, streak, checklist, reading }: { date: string; streak: DashStreak; checklist: DashCheck[]; reading: DashReading | null }) {
+/** Just the flame and the day count (for the dashboard header). Today counts the moment you tick something. */
+export function StreakBadge({ date, streak, checklist, reading }: { date: string; streak: DashStreak; checklist: DashCheck[]; reading: DashReading | null }) {
   const saver = useTodaySaver();
-  // Today counts the moment you tick something (from the same instant state as the cards).
-  const ticked = new Set(checklist.filter((h) => saver.habit(date, h.id, { done: h.done }).done).map((h) => h.id));
-  const readingDone = reading ? saver.habit(date, reading.id, { count: reading.pages }).count >= reading.target : false;
-  const today = ticked.size > 0 || readingDone;
+  const today = checklist.some((h) => saver.habit(date, h.id, { done: h.done }).done)
+    || (reading ? saver.habit(date, reading.id, { count: reading.pages }).count >= reading.target : false);
   const current = streak.before + (today ? 1 : 0);
   const best = Math.max(streak.longest, current);
-  const lit = current > 0;
-  const days = streak.last7.map((d) => (d.date === date ? { ...d, done: today } : d));
-  const acts = streak.activities.map((a) => ({ ...a, now: a.before + (ticked.has(a.id) && a.dueToday ? 1 : 0) })).sort((a, b) => b.now - a.now).slice(0, 3);
+  const text = `${current} ${current === 1 ? 'day' : 'days'} in a row${best > current ? `, best ${best}` : ''}${today ? '' : '. Tick one activity today to keep it'}`;
   return (
-    <Widget to="/habits" title="Streak" icon={<Flame lit={lit} size={14} />} tone="bg-[#ffedd5] text-[#c2410c]"
-      aside={best > 0 ? <span className="text-xs tabular-nums text-ink-muted">Best {best} {best === 1 ? 'day' : 'days'}</span> : undefined}>
-      <div className="flex items-center gap-3">
-        <Flame lit={lit} burst={today ? 1 : 0} />
-        <div className="min-w-0" aria-live="polite">
-          <p><span className={cx('text-4xl font-extrabold tabular-nums', lit ? 'text-[#c2410c]' : 'text-ink-muted')}>{current}</span><span className="ml-1 text-ink-muted">{current === 1 ? 'day' : 'days'} in a row</span></p>
-          <p className="text-xs text-ink-muted">
-            {today ? 'Today counts. Keep it going tomorrow.' : streak.before > 0 ? 'Tick one activity today to keep your streak.' : 'Tick one activity today to start a streak.'}
-          </p>
-        </div>
-      </div>
-      <ol className="mt-2 flex justify-between gap-1" aria-label="Last 7 days">
-        {days.map((d) => (
-          <li key={d.date} className="flex flex-col items-center gap-0.5 text-[10px] text-ink-faint">
-            <MiniFlame lit={d.done} />
-            <span>{d.date === date ? 'Today' : DateTime.fromISO(d.date).toFormat('ccccc')}</span>
-            <span className="sr-only">{d.done ? 'done' : 'missed'}</span>
-          </li>
-        ))}
-      </ol>
-      {acts.length > 0 && (
-        <ul className="mt-2 space-y-1 border-t border-white/70 pt-2">
-          {acts.map((a) => (
-            <li key={a.id} className="flex items-center gap-2 text-xs">
-              <span className="min-w-0 flex-1 truncate text-ink" title={a.name}>{a.name}</span>
-              <span className="flex shrink-0 items-center gap-0.5 font-semibold tabular-nums text-[#c2410c]"><MiniFlame lit={a.now > 0} />{a.now}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Widget>
+    <Link to="/habits" title={text} aria-label={`Streak: ${text}`} className="group flex items-end gap-0.5 rounded-xl px-1 hover:bg-white/40">
+      <Flame lit={current > 0} size={30} burst={today ? 1 : 0} />
+      <span aria-live="polite" className={cx('pb-0.5 text-3xl font-extrabold tabular-nums tracking-tight', current > 0 ? 'text-[#c2410c]' : 'text-ink-faint')}>{current}</span>
+    </Link>
   );
 }

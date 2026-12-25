@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect } from 'react';
 import { DateTime } from 'luxon';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,7 +10,7 @@ import { useApi } from '../lib/queries';
 import { todaySaver, type SavedResult } from '../lib/todaySaver';
 import { ErrorState, Loading, useToast } from '../components/ui';
 import {
-  ChecklistWidget, FoodWidget, HealthWidget, ReadingWidget, StepsWidget, StreakWidget, TimetableWidget, TodoWidget, WalkingWidget, WaterWidget, WeatherWidget,
+  ChecklistWidget, FoodWidget, HealthWidget, ReadingWidget, StepsWidget, StreakBadge, TimetableWidget, TodoWidget, WalkingWidget, WaterWidget, WeatherWidget,
   type DashCheck, type DashFood, type DashHealth, type DashReading, type DashSteps, type DashStreak, type DashTask, type DashTimetableItem, type DashWalking, type DashWater, type DashWeather,
 } from './dashboard/widgets';
 
@@ -22,7 +23,7 @@ export interface Dash {
 export const dashUrl = (date: string) => `/api/dashboard?date=${date}`;
 
 /** Date and a ticking clock, shown once at the top. Only this line re-renders every second. */
-function Header({ tz, name }: { tz: string; name: string | null | undefined }) {
+function Header({ tz, name, streak }: { tz: string; name: string | null | undefined; streak?: ReactNode }) {
   const now = useNow(1000);
   const local = DateTime.fromJSDate(now).setZone(tz);
   return (
@@ -31,9 +32,12 @@ function Header({ tz, name }: { tz: string; name: string | null | undefined }) {
         <p className="text-sm text-ink-muted">{local.toFormat('cccc, d LLLL yyyy')}</p>
         <h1 className="truncate text-2xl font-extrabold tracking-tight text-ink">{en.dashboard.greeting[greetingPart(tz, now)]}{name ? `, ${name}` : ''}</h1>
       </div>
+      <div className="flex items-end gap-4">
+      {streak}
       <p className="text-3xl font-extrabold tabular-nums tracking-tight text-ink" aria-label={`Time ${local.toFormat('h:mm a')}`}>
         {local.toFormat('HH:mm')}<span className="text-lg font-bold text-ink-faint">:{local.toFormat('ss')}</span>
       </p>
+      </div>
     </header>
   );
 }
@@ -68,17 +72,16 @@ export function DashboardPage() {
     return () => { void todaySaver.flush(); };
   }, [qc, toast]);
 
-  const header = <Header tz={tz} name={me.data?.profile.name ?? d?.name} />;
+  const header = <Header tz={tz} name={me.data?.profile.name ?? d?.name} streak={d ? <StreakBadge date={d.date} streak={d.streak} checklist={d.checklist} reading={d.reading} /> : undefined} />;
   if (dash.isLoading) return <div className="space-y-3">{header}<div className="glass !rounded-2xl p-3"><Loading /></div></div>;
   if (!d) return <div className="space-y-3">{header}<ErrorState message={dash.error?.message} onRetry={refresh} /></div>;
 
   return (
     <div className="space-y-3">
       {header}
-      {/* Small cards: four across on a wide screen (health takes two), three on a laptop, two on a tablet. */}
+      {/* Small cards: four across on a wide screen (health and timetable take two), three on a laptop, two on a tablet. */}
       <div className="grid grid-flow-row-dense grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} timeZone={d.timeZone} className="sm:col-span-2" />
-        <StreakWidget date={d.date} streak={d.streak} checklist={d.checklist} reading={d.reading} />
         <WaterWidget date={d.date} water={d.water} />
         <StepsWidget date={d.date} steps={d.steps} onChanged={refresh} />
         <ChecklistWidget date={d.date} items={d.checklist} allNames={d.habitNames} onAdded={refresh} />
@@ -86,7 +89,7 @@ export function DashboardPage() {
           setTasks={(fn) => qc.setQueryData<Dash>([dashUrl(d.date)], (old) => old && { ...old, tasks: fn(old.tasks) })} />
         <WalkingWidget date={d.date} walking={d.walking} timeZone={d.timeZone} onChanged={refresh} />
         <ReadingWidget date={d.date} reading={d.reading} onChanged={refresh} />
-        <TimetableWidget items={d.timetable} timeZone={d.timeZone} />
+        <TimetableWidget items={d.timetable} timeZone={d.timeZone} className="sm:col-span-2" />
         <FoodWidget food={d.food} timeZone={d.timeZone} />
         <WeatherWidget weather={d.weather} timeZone={d.timeZone} />
       </div>
