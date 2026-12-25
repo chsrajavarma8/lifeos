@@ -57,7 +57,8 @@ test('settings: AI, iPhone health data and reminders tabs', async ({ page }) => 
     await expect(page.getByRole('heading', { name: h })).toBeVisible();
   }
   // The phone address comes from the site itself, so it works from any network once hosted.
-  await expect(page.getByText(/\/api\/device\/health$/)).toBeVisible();
+  await expect(page.getByText('https://lifeos-three-murex.vercel.app/api/device/health', { exact: true })).toBeVisible();
+  await expect(page.getByText('https://lifeos-three-murex.vercel.app/api/device/calendar', { exact: true })).toBeVisible();
   await page.getByLabel('Device name').fill('Raja iPhone');
   await page.getByRole('button', { name: 'Add device and get a key' }).click();
   const key = (await page.getByRole('dialog').locator('code').first().textContent()) ?? '';

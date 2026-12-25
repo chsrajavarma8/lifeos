@@ -505,6 +505,9 @@ model CalendarEvent {
   googleEventId    String?
   /// Stable key for events from a device (iPhone Calendar): the event's own identifier, or a fingerprint.
   externalKey      String?
+  /// The registered device (iPhone) that sent this event; null for events made in LIFEOS or Google.
+  deviceId         String?
+  device           DeviceToken?    @relation(fields: [deviceId], references: [id], onDelete: SetNull)
   /// For instances of a recurring Google event: the master event id.
   recurringEventId String?
   originalStartAt  DateTime?
@@ -1510,6 +1513,7 @@ model DeviceToken {
   rotatedAt      DateTime?
   createdAt      DateTime        @default(now())
   syncLogs       DeviceSyncLog[]
+  events         CalendarEvent[]
 
   @@index([userId])
 }

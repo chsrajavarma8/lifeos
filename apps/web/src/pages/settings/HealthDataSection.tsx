@@ -110,10 +110,14 @@ function CopyLine({ text, label }: { text: string; label: string }) {
 const ago = (iso: string | null) => (iso ? DateTime.fromISO(iso).toRelative() : null);
 const code = 'rounded bg-white/70 px-1';
 
-/** The address the phone should use. On the hosted site it works from any network. */
+/** The hosted LIFEOS (Vercel). The phone always sends here, so it works from any network. */
+const PRODUCTION_ORIGIN = 'https://lifeos-three-murex.vercel.app';
+
+/** The address the phone should use: this site when hosted; the production site from the laptop copy. */
 function useEndpoints() {
-  const origin = window.location.origin;
-  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+  const here = window.location.origin;
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(here);
+  const origin = local ? PRODUCTION_ORIGIN : here;
   return { local, health: `${origin}/api/device/health`, calendar: `${origin}/api/device/calendar` };
 }
 
@@ -217,7 +221,7 @@ function WifiNote({ info }: { info: DeviceInfo | undefined }) {
   if (!ep.local) return null;
   return (
     <p className="rounded-xl bg-highlight-soft px-3 py-2 text-xs text-ink">
-      You're on the laptop copy of LIFEOS. For syncing from any network, open Settings → iPhone on your hosted site and copy the address from there.
+      You're on the laptop copy of LIFEOS. The address above is your hosted site: add the device and its key there (Settings → iPhone on the hosted site), not here.
       {info?.receiver.enabled && info.receiver.urls[0] ? <> Home Wi-Fi only: <code className={code}>{info.receiver.urls[0]}</code>.</> : null}
     </p>
   );
@@ -271,10 +275,18 @@ function CalendarSyncCard() {
           <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-ink-muted">
             <li>New Shortcut “LIFEOS Calendar” → <b className="text-ink">Find Calendar Events</b> where <i>Start Date is in the next 30 days</i>, sort by Start Date, no limit.</li>
             <li><b className="text-ink">Repeat with Each</b> event → inside it a <b className="text-ink">Dictionary</b>: <code>title</code> = Title, <code>start</code> = Start Date, <code>end</code> = End Date, <code>allDay</code> = Is All Day (Boolean), <code>location</code> = Location, <code>calendar</code> = Calendar. Tap each date → <b className="text-ink">Date Format: ISO 8601</b>, include time.</li>
-            <li>After <b className="text-ink">End Repeat</b>: <b className="text-ink">Get Contents of URL</b> with the address above, Method <b className="text-ink">POST</b>, the same two headers as the Health Shortcut, Request Body <b className="text-ink">JSON</b> with an Array field <code>events</code> = <i>Repeat Results</i>.</li>
-            <li>Run it once: “LIFEOS synced … events”.</li>
+            <li>After <b className="text-ink">End Repeat</b>: <b className="text-ink">Get Contents of URL</b> with the address above. Tap ▸ Show More and set <b className="text-ink">Method: POST</b> (it starts as GET). Headers <code className={code}>Authorization</code> = <code className={code}>Bearer YOUR_DEVICE_KEY</code> and <code className={code}>Content-Type</code> = <code className={code}>application/json</code>. Request Body <b className="text-ink">JSON</b> with an Array field <code>events</code> = <i>Repeat Results</i>.</li>
+            <li>Add <b className="text-ink">Show Result</b> and run it once: “LIFEOS synced … events”.</li>
             <li><b className="text-ink">Automation</b> → Time of Day every few hours (or “When Calendar is closed”) → Run Immediately.</li>
           </ol>
+          <div className="mt-3 rounded-xl bg-white/70 p-2 text-xs text-ink-muted">
+            <p className="font-semibold text-ink">If it doesn't work</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <li>“Use POST” or “This endpoint does not exist”: the Method is still GET, or the address was opened in Safari. Set Method to POST in the Shortcut.</li>
+              <li>“Missing device key” / “Unknown or revoked”: check the Authorization header is <code>Bearer</code>, one space, then the whole key.</li>
+              <li>“None of the events could be read”: set each date's format to ISO 8601 with time.</li>
+            </ul>
+          </div>
           <p className="mt-2 text-xs text-ink-faint">Notes stay on the phone. To send them, add a <code>notes</code> key and, next to <code>events</code>, a Boolean field <code>includeNotes</code> = true. If Google Calendar is also connected in Integrations, the same event may show twice.</p>
         </details>
       </div>

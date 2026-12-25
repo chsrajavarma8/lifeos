@@ -138,9 +138,11 @@ export interface CalendarSyncResult { saved: number; created: number; updated: n
  * Mirrors the phone's calendar for [from, from + days): new events are added, changed ones updated in
  * place (same LIFEOS id, so reminders don't fire twice), and device events no longer on the phone are
  * removed. Events you created in LIFEOS, and Google events, are never touched. Sending the same list
- * twice changes nothing. Titles and notes are stored as data only.
+ * twice changes nothing. Titles and notes are stored as data only. Each event records the device that sent
+ * it, and a device's send only removes its own events (or ones whose device was revoked), so two phones
+ * don't erase each other's calendars.
  */
-export async function syncDeviceCalendar(userId: string, tz: string, body: unknown): Promise<CalendarSyncResult> {
+export async function syncDeviceCalendar(userId: string, deviceId: string | null, tz: string, body: unknown): Promise<CalendarSyncResult> {
   const b = parse(calendarPayloadSchema, body);
   const from: LocalDate = b.from ?? todayLocal(tz);
   const to: LocalDate = addDays(from, b.days - 1);
@@ -181,7 +183,7 @@ export async function syncDeviceCalendar(userId: string, tz: string, body: unkno
   // Device events currently stored in the window (all-day ones are stored at UTC midnight).
   const lo = new Date(Math.min(winStart.toMillis(), Date.parse(`${from}T00:00:00Z`)));
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.calendarEvent.findMany({ where: { userId, source: 'device', startAt: { gte: lo, lt: winEnd.toJSDate() } } });
+    const existing = await tx.calendarEvent.findMany({ where: { userId, source: 'device', startAt: { gte: lo, lt: winEnd.toJSDate() }, ...(deviceId ? { OR: [{ deviceId }, { deviceId: null }] } : {}) } });
     const byKey = new Map(existing.filter((e) => e.externalKey).map((e) => [e.externalKey!, e]));
     const toDelete = existing.filter((e) => !e.externalKey || !rows.has(e.externalKey)).map((e) => e.id);
     const toCreate: EventRow[] = [];
@@ -189,16 +191,16 @@ export async function syncDeviceCalendar(userId: string, tz: string, body: unkno
     for (const r of rows.values()) {
       const cur = byKey.get(r.externalKey);
       if (!cur) { toCreate.push(r); continue; }
-      const same = cur.title === r.title && cur.location === r.location && (cur.description ?? '') === r.description && cur.allDay === r.allDay
+      const same = cur.deviceId === deviceId && cur.title === r.title && cur.location === r.location && (cur.description ?? '') === r.description && cur.allDay === r.allDay
         && cur.startAt.getTime() === r.startAt.getTime() && cur.endAt.getTime() === r.endAt.getTime() && cur.timeZone === r.timeZone;
       if (same) { unchanged++; continue; }
-      await tx.calendarEvent.update({ where: { id: cur.id }, data: { ...r, status: 'CONFIRMED' } });
+      await tx.calendarEvent.update({ where: { id: cur.id }, data: { ...r, deviceId, status: 'CONFIRMED' } });
       updated++;
     }
     if (toDelete.length) await tx.calendarEvent.deleteMany({ where: { userId, id: { in: toDelete } } });
     // skipDuplicates: a sync running at the same moment may have just added the same event.
     const created = toCreate.length
-      ? (await tx.calendarEvent.createMany({ data: toCreate.map((r) => ({ ...r, userId, category: 'PERSONAL' as const, source: 'device' as const })), skipDuplicates: true })).count
+      ? (await tx.calendarEvent.createMany({ data: toCreate.map((r) => ({ ...r, userId, deviceId, category: 'PERSONAL' as const, source: 'device' as const })), skipDuplicates: true })).count
       : 0;
     return { created, updated, unchanged, deleted: toDelete.length };
   }, { timeout: 30_000, maxWait: 10_000 });
@@ -274,7 +276,7 @@ export function deviceSyncRouter() {
       const message = `LIFEOS saved ${parts.join(', ')} for ${date}.`;
       await recordSync(device, 'HEALTH', true, `Saved ${date}`, { date, fields: Object.keys(b).filter((k) => k !== 'date' && (b as Record<string, unknown>)[k] !== undefined) });
       logger.info({ kind: 'health' }, 'device sync ok');
-      res.json({ ok: true, date, saved: { steps: saved.steps, activeEnergyKcal: saved.activeEnergyKcal, distanceKm: saved.distanceKm }, message });
+      res.json({ success: true, ok: true, date, device: device.name, saved: { steps: saved.steps, activeEnergyKcal: saved.activeEnergyKcal, distanceKm: saved.distanceKm }, message });
     } catch (e) {
       await recordSync(device, 'HEALTH', false, errorText(e)).catch(() => undefined);
       throw e;
@@ -285,15 +287,27 @@ export function deviceSyncRouter() {
     const device = await deviceFor(req);
     const tz = device.user.profile?.timeZone ?? 'Asia/Kolkata';
     try {
-      const out = await syncDeviceCalendar(device.userId, tz, req.body);
-      const message = `LIFEOS synced ${out.saved} ${out.saved === 1 ? 'event' : 'events'} (${out.created} new, ${out.updated} changed, ${out.deleted} removed) from ${out.from} to ${out.to}.`;
+      const out = await syncDeviceCalendar(device.userId, device.id, tz, req.body);
+      const message = `LIFEOS synced ${out.saved} ${out.saved === 1 ? 'event' : 'events'} (${out.created} new, ${out.updated} changed, ${out.deleted} removed) from ${out.from} to ${out.to}.`
+        + (out.skipped ? ` ${out.skipped} skipped (outside those days or unreadable).` : '');
       await recordSync(device, 'CALENDAR', true, `${out.saved} events · ${out.created} new · ${out.updated} changed · ${out.deleted} removed`, { ...out });
       logger.info({ kind: 'calendar', saved: out.saved }, 'device sync ok');
-      res.json({ ok: true, ...out, message });
+      res.json({ success: true, ok: true, message, synced: out.saved, device: device.name, ...out });
     } catch (e) {
       await recordSync(device, 'CALENDAR', false, errorText(e)).catch(() => undefined);
       throw e;
     }
   }));
+  // Wrong method (e.g. a Shortcut left on GET, or the address opened in Safari): say so plainly,
+  // before the private-link gate, instead of a generic "not found".
+  r.all(['/health', '/calendar'], (req, res) => {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ success: false, error: { code: 'method_not_allowed', message: `Use POST for ${req.baseUrl}${req.path} (in Shortcuts: Get Contents of URL → Method → POST). This address can't be opened in a browser.` } });
+  });
+  // A phone (device key) asking for a path that doesn't exist, e.g. a typo: point to the right ones.
+  r.use((req, res, next) => {
+    if (!/^Bearer\s+lfd_/i.test(req.headers.authorization ?? '')) return next();
+    res.status(404).json({ success: false, error: { code: 'not_found', message: `There is no ${req.method} ${req.baseUrl}${req.path}. Phone sync addresses: POST ${req.baseUrl}/health and POST ${req.baseUrl}/calendar.` } });
+  });
   return r;
 }

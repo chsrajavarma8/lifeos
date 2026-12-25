@@ -69,7 +69,7 @@ Body sent:
    | `calendar` | Text | Calendar |
 4. After **End Repeat**: **Get Contents of URL**
    - URL: `https://lifeos-three-murex.vercel.app/api/device/calendar`
-   - Method **POST**, the same two headers as above
+   - Show More → Method **POST** (it starts as GET; GET gets a 405 "Use POST"), the same two headers as above
    - Request Body **JSON**: one **Array** field `events` = *Repeat Results*
 5. **Show Result**, run it once: `LIFEOS synced 12 events (12 new, 0 changed, 0 removed) …`
 6. Automation → **Time of Day**, every few hours → **Run Immediately**.
@@ -93,6 +93,8 @@ How syncing works:
   - events deleted or cancelled on the phone are removed.
 
   Events outside the window are not touched.
+- **Device:** each event records which registered device sent it. A device's send only removes its
+  own events (or ones from a revoked device), so an iPhone and an iPad don't erase each other's.
 - **How events are matched:** by `id` when sent. Without one, by a fingerprint of title, start, end and
   all-day, so an edited event without an `id` is replaced by the new version.
 - **Duplicates:** the same event twice in one send counts once. Sending the same list again changes
@@ -109,7 +111,9 @@ How syncing works:
 
 | Status | Meaning |
 |---|---|
-| 200 | Saved. `message` says what. |
+| 200 | Saved: `{ "success": true, "message": "LIFEOS synced 6 events …", "synced": 6, "device": "iPhone", "created": …, "updated": …, "deleted": … }` |
+| 404 | Wrong path (with a device key the reply names the right addresses). |
+| 405 | Wrong method: use POST. Opening the address in Safari gives this too. |
 | 400 | Something in the body is wrong. `error.details.fields` names it. |
 | 401 | Missing, unknown or revoked device key. |
 | 413 | Body too large (health 16 KB, calendar 1 MB, at most 1000 events). |

@@ -221,3 +221,45 @@ describe('POST /api/device/calendar', () => {
     expect((await c.get('/api/device/info')).body.devices[0]).toMatchObject({ status: 'error' });
   });
 });
+
+describe('calendar endpoint: what the iPhone sees when something is set up wrong', () => {
+  it('GET (Shortcut left on GET, or opened in Safari) gets a clear 405, even with the private-link cookie', async () => {
+    const agent = request.agent(hosted);
+    const t = (await agent.get('/api/auth/csrf').set('Host', host).expect(200)).body.token as string;
+    await agent.post('/api/access').set('Host', host).set('x-csrf-token', t).send({ key: KEY }).expect(200);
+    for (const p of ['/api/device/calendar', '/api/device/health']) {
+      const r = await agent.get(p).set('Host', host).expect(405);
+      expect(r.headers.allow).toBe('POST');
+      expect(r.body.error.message).toMatch(/Use POST/);
+    }
+    expect((await request(hosted).get('/api/device/calendar').set('Host', host).expect(405)).body.error.code).toBe('method_not_allowed');
+  });
+
+  it('a mistyped path with a device key names the right addresses; the reply has success and synced', async () => {
+    const c = await user();
+    const d = await device(c, 'iPhone');
+    const typo = await request(app).post('/api/device/calender').set('Authorization', `Bearer ${d.token}`).send({ events: [] }).expect(404);
+    expect(typo.body.error.message).toContain('POST /api/device/calendar');
+    const ev = { title: 'College Class', start: `${plus(today(), 1)}T09:00:00+05:30`, end: `${plus(today(), 1)}T10:00:00+05:30`, allDay: false, location: 'GITAM', calendar: 'Personal' };
+    const r = (await calendar(d.token, { events: [ev] }).expect(200)).body;
+    expect(r).toMatchObject({ success: true, synced: 1, device: 'iPhone' });
+    expect(r.message).toMatch(/^LIFEOS synced 1 event/);
+    const row = await prisma.calendarEvent.findFirstOrThrow({ where: { userId: c.userId, title: 'College Class' } });
+    expect(row).toMatchObject({ deviceId: d.id, source: 'device', location: 'GITAM', externalKey: expect.stringMatching(/^device:fp:/) });
+  });
+
+  it("two phones of one owner keep their own events; a revoked phone's events are taken over by the next sync", async () => {
+    const c = await user();
+    const phone = await device(c, 'iPhone');
+    const ipad = await device(c, 'iPad');
+    const day = plus(today(), 2);
+    await calendar(phone.token, { events: [{ title: 'From phone', start: `${day}T09:00:00+05:30` }] }).expect(200);
+    await calendar(ipad.token, { events: [{ title: 'From iPad', start: `${day}T11:00:00+05:30` }] }).expect(200);
+    await calendar(ipad.token, { events: [] }).expect(200); // iPad's empty send leaves the phone's event alone
+    expect((await prisma.calendarEvent.findMany({ where: { userId: c.userId, source: 'device' } })).map((e) => e.title)).toEqual(['From phone']);
+    await c.del(`/api/device/devices/${phone.id}`).expect(204);
+    expect((await prisma.calendarEvent.findFirstOrThrow({ where: { userId: c.userId, title: 'From phone' } })).deviceId).toBeNull();
+    await calendar(ipad.token, { events: [] }).expect(200);
+    expect(await prisma.calendarEvent.count({ where: { userId: c.userId, source: 'device' } })).toBe(0);
+  });
+});
