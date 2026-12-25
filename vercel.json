@@ -4,7 +4,7 @@
     "api": {
       "root": "apps/api",
       "framework": "express",
-      "entrypoint": "dist/vercel.js",
+      "entrypoint": "server.mjs",
       "installCommand": "cd ../.. && npm ci --include=dev",
       "buildCommand": "node scripts/check-db-url.mjs && npx prisma generate && npx prisma migrate deploy && npx tsup"
     },
