@@ -26,7 +26,8 @@ async function unlockFromLink() {
   if (!key) return;
   url.searchParams.delete('key');
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-  await api.post('/api/access', { key }).catch(() => undefined);
+  // Never leave the screen blank: give up after 8 s (a cold API start) and show the app anyway.
+  await Promise.race([api.post('/api/access', { key }).catch(() => undefined), new Promise((r) => setTimeout(r, 8000))]);
 }
 
 void unlockFromLink().finally(() => createRoot(document.getElementById('root')!).render(
