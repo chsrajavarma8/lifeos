@@ -5,24 +5,35 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import express, { Router } from 'express';
 import helmet from 'helmet';
-import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { localDateSchema, todayLocal } from '@lifeos/shared';
+import { localDateSchema } from '@lifeos/shared';
 import { prisma } from '../lib/prisma';
 import { parse } from '../lib/validate';
 import { handler } from '../lib/asyncHandler';
-import { AppError, badRequest, notFound } from '../lib/errors';
+import { badRequest, notFound } from '../lib/errors';
 import { errorHandler } from '../middleware/error';
 import { userIdOf } from '../middleware/auth';
 import { randomToken, sha256 } from '../lib/crypto';
-import { logger } from '../lib/logger';
 import { env } from '../env';
 import { parseAppleHealthFile, saveDailyActivity } from '../services/appleHealth';
-import { saveIphoneCalendar } from '../services/iphoneCalendar';
+import { deviceKeyPrefix, deviceSyncRouter } from '../services/deviceSync';
 
 const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
+const MAX_DEVICES = 10;
 
-/** Apple Health import (upload) and iPhone Shortcut tokens, for the signed-in user. */
+const newDeviceKey = () => `lfd_${randomToken(24)}`;
+const deviceSelect = { id: true, name: true, tokenPrefix: true, lastUsedAt: true, lastHealthAt: true, lastCalendarAt: true, lastStatus: true, lastError: true, rotatedAt: true, createdAt: true } as const;
+type DeviceRow = { id: string; name: string; tokenPrefix: string; lastUsedAt: Date | null; lastHealthAt: Date | null; lastCalendarAt: Date | null; lastStatus: string | null; lastError: string | null; rotatedAt: Date | null; createdAt: Date };
+const iso = (d: Date | null) => d?.toISOString() ?? null;
+/** What the settings page sees: never the key, only its first characters. */
+const deviceView = (d: DeviceRow) => ({
+  id: d.id, name: d.name, keyHint: d.tokenPrefix ? `${d.tokenPrefix}…` : 'lfd_…',
+  status: !d.lastUsedAt ? 'waiting' : d.lastStatus === 'error' ? 'error' : 'ok',
+  lastError: d.lastStatus === 'error' ? d.lastError : null,
+  lastUsedAt: iso(d.lastUsedAt), lastHealthAt: iso(d.lastHealthAt), lastCalendarAt: iso(d.lastCalendarAt), rotatedAt: iso(d.rotatedAt), createdAt: d.createdAt.toISOString(),
+});
+
+/** Apple Health import (upload), devices and their sync history, for the signed-in user. */
 export function deviceRouter() {
   const r = Router();
 
@@ -56,84 +67,75 @@ export function deviceRouter() {
   r.get('/info', handler(async (req, res) => {
     const userId = userIdOf(req);
     const lan = Object.values(os.networkInterfaces()).flat().filter((i): i is os.NetworkInterfaceInfo => Boolean(i && i.family === 'IPv4' && !i.internal)).map((i) => i.address);
-    const tokens = await prisma.deviceToken.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { id: true, name: true, lastUsedAt: true, createdAt: true } });
-    const lastCal = await prisma.calendarEvent.findFirst({ where: { userId, source: 'device' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
-    const calCount = await prisma.calendarEvent.count({ where: { userId, source: 'device' } });
-    const last = await prisma.dailySteps.findFirst({ where: { userId, source: 'device' }, orderBy: { updatedAt: 'desc' }, select: { updatedAt: true, date: true, steps: true, activeEnergyKcal: true } });
+    const [devices, calCount, lastSteps] = await Promise.all([
+      prisma.deviceToken.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: deviceSelect }),
+      prisma.calendarEvent.count({ where: { userId, source: 'device' } }),
+      prisma.dailySteps.findFirst({ where: { userId, source: 'device' }, orderBy: { updatedAt: 'desc' }, select: { updatedAt: true, date: true, steps: true, activeEnergyKcal: true, distanceKm: true } }),
+    ]);
+    const lastCalendarAt = devices.reduce<Date | null>((a, d) => (d.lastCalendarAt && (!a || d.lastCalendarAt > a) ? d.lastCalendarAt : a), null);
     res.json({
       receiver: { enabled: Boolean(env.DEVICE_SYNC_PORT), port: env.DEVICE_SYNC_PORT ?? null, urls: env.DEVICE_SYNC_PORT ? lan.map((a) => `http://${a}:${env.DEVICE_SYNC_PORT}/device/health`) : [] },
-      tokens,
-      calendar: { events: calCount, lastAt: lastCal?.createdAt.toISOString() ?? null },
-      lastReceived: last && { at: last.updatedAt.toISOString(), steps: last.steps, activeEnergyKcal: last.activeEnergyKcal },
+      devices: devices.map(deviceView),
+      calendar: { events: calCount, lastAt: lastCalendarAt?.toISOString() ?? null },
+      lastReceived: lastSteps && { at: lastSteps.updatedAt.toISOString(), date: lastSteps.date.toISOString().slice(0, 10), steps: lastSteps.steps, activeEnergyKcal: lastSteps.activeEnergyKcal, distanceKm: lastSteps.distanceKm },
     });
   }));
 
-  r.post('/tokens', handler(async (req, res) => {
+  /** Register a device. The key is returned once, here, and never again. */
+  r.post('/devices', handler(async (req, res) => {
     const userId = userIdOf(req);
-    const { name } = parse(z.object({ name: z.string().trim().min(1).max(60) }), req.body);
-    if ((await prisma.deviceToken.count({ where: { userId } })) >= 5) throw badRequest('You already have 5 device tokens. Remove one first.');
-    const token = `lfd_${randomToken(24)}`;
-    const row = await prisma.deviceToken.create({ data: { userId, name, tokenHash: sha256(token) } });
-    // The token is shown once and never stored in plain text.
-    res.status(201).json({ id: row.id, name: row.name, token });
+    const { name } = parse(z.object({ name: z.string().trim().min(1, 'Give the device a name').max(60) }), req.body);
+    if ((await prisma.deviceToken.count({ where: { userId } })) >= MAX_DEVICES) throw badRequest(`You already have ${MAX_DEVICES} devices. Revoke one first.`);
+    const token = newDeviceKey();
+    const row = await prisma.deviceToken.create({ data: { userId, name, tokenHash: sha256(token), tokenPrefix: deviceKeyPrefix(token) }, select: deviceSelect });
+    res.status(201).json({ device: deviceView(row), token });
   }));
 
-  r.delete('/tokens/:id', handler(async (req, res) => {
+  r.patch('/devices/:id', handler(async (req, res) => {
+    const userId = userIdOf(req);
+    const { name } = parse(z.object({ name: z.string().trim().min(1, 'Give the device a name').max(60) }), req.body);
+    const upd = await prisma.deviceToken.updateMany({ where: { id: String(req.params.id), userId }, data: { name } });
+    if (upd.count === 0) throw notFound('Device');
+    res.json({ ok: true });
+  }));
+
+  /** New key for the same device: the old key stops working at once; history and data stay. */
+  r.post('/devices/:id/regenerate', handler(async (req, res) => {
+    const userId = userIdOf(req);
+    const token = newDeviceKey();
+    const upd = await prisma.deviceToken.updateMany({ where: { id: String(req.params.id), userId }, data: { tokenHash: sha256(token), tokenPrefix: deviceKeyPrefix(token), rotatedAt: new Date(), lastStatus: null, lastError: null } });
+    if (upd.count === 0) throw notFound('Device');
+    const row = await prisma.deviceToken.findUniqueOrThrow({ where: { id: String(req.params.id) }, select: deviceSelect });
+    res.json({ device: deviceView(row), token });
+  }));
+
+  /** Revoke: the key stops working. Data it sent stays; its history keeps the device name. */
+  r.delete('/devices/:id', handler(async (req, res) => {
     const del = await prisma.deviceToken.deleteMany({ where: { id: String(req.params.id), userId: userIdOf(req) } });
-    if (del.count === 0) throw notFound('Device token');
+    if (del.count === 0) throw notFound('Device');
     res.status(204).end();
+  }));
+
+  r.get('/sync-log', handler(async (req, res) => {
+    const userId = userIdOf(req);
+    const { kind } = parse(z.object({ kind: z.enum(['HEALTH', 'CALENDAR']).optional() }), req.query);
+    const logs = await prisma.deviceSyncLog.findMany({ where: { userId, ...(kind ? { kind } : {}) }, orderBy: { createdAt: 'desc' }, take: 50, select: { id: true, deviceName: true, kind: true, ok: true, message: true, createdAt: true } });
+    res.json({ logs: logs.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() })) });
   }));
   return r;
 }
 
-const num = (max: number) => z.union([z.number(), z.string().trim().regex(/^\d+([.,]\d+)?$/).transform((s) => Number(s.replace(',', '.')))]).pipe(z.number().min(0).max(max));
-
-export const devicePayload = z.object({
-  date: localDateSchema.optional(),
-  steps: num(200_000),
-  activeEnergyKcal: num(20_000).optional(),
-  distanceKm: num(500).optional(),
-  exerciseMin: num(1440).optional(),
-  flights: num(2000).optional(),
-});
-
 /**
- * The iPhone Shortcut receiver: a separate tiny server (DEVICE_SYNC_PORT) so the phone on your Wi-Fi can reach
- * only this one route. Everything else stays on 127.0.0.1. It needs a device token and accepts nothing else.
+ * The optional iPhone Shortcut receiver on your Wi-Fi (laptop only, DEVICE_SYNC_PORT): a separate tiny
+ * server so the phone can reach only these two routes. The hosted site serves the same routes at
+ * https://<your site>/api/device/health and /api/device/calendar, which work from any network.
  */
 export function createDeviceApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', false);
   app.use(helmet());
-  app.use(rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }));
-  const device = async (req: express.Request) => {
-    const auth = req.headers.authorization ?? '';
-    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-    const row = token ? await prisma.deviceToken.findUnique({ where: { tokenHash: sha256(token) }, include: { user: { include: { profile: true } } } }) : null;
-    if (!row) throw new AppError(401, 'unauthorized', 'Unknown device token. Create one in LIFEOS → Settings → iPhone.');
-    return row;
-  };
-
-  // Calendar events from the iPhone's Calendar app (a month of events fits easily in 512 KB).
-  app.post('/device/calendar', express.json({ limit: '512kb' }), handler(async (req, res) => {
-    const row = await device(req);
-    const tz = row.user.profile?.timeZone ?? 'Asia/Kolkata';
-    const r = await saveIphoneCalendar(row.userId, tz, req.body);
-    await prisma.deviceToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } });
-    logger.info({ saved: r.saved, skipped: r.skipped }, 'iphone calendar received');
-    res.json({ ok: true, ...r, message: `LIFEOS saved ${r.saved} ${r.saved === 1 ? 'event' : 'events'} from ${r.from} to ${r.to}.` });
-  }));
-
-  app.post('/device/health', express.json({ limit: '16kb' }), handler(async (req, res) => {
-    const row = await device(req);
-    const b = parse(devicePayload, req.body);
-    const date = b.date ?? todayLocal(row.user.profile?.timeZone ?? 'Asia/Kolkata');
-    await saveDailyActivity(row.userId, [{ date, steps: b.steps, kcal: b.activeEnergyKcal ?? null, km: b.distanceKm ?? null, exerciseMin: b.exerciseMin ?? null, flights: b.flights ?? null }], 'device');
-    await prisma.deviceToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } });
-    logger.info('device health received');
-    res.json({ ok: true, date, message: `LIFEOS saved ${Math.round(b.steps)} steps for ${date}.` });
-  }));
+  app.use('/device', deviceSyncRouter());
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });
   app.use(errorHandler);
   return app;

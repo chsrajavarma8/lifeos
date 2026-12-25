@@ -61,7 +61,7 @@ export async function healthSeries(userId: string, from: LocalDate, to: LocalDat
       waterMl: W.get(d) ? W.get(d)!.reduce((a, b) => a + b.amountMl, 0) : null,
       sleepMin: s ? s.reduce((a, b) => a + b.durationMin, 0) : null,
       sleepQuality: last(s, (x) => x.quality),
-      steps: stepsForDay(daily.map((x) => x.steps), sess.map((x) => x.steps)),
+      steps: stepsForDay(daily.map((x) => x.steps).filter((s): s is number => s !== null), sess.map((x) => x.steps)),
       activeMinutes: active.length ? Math.max(...active) : sess.length ? sess.reduce((a, b) => a + b.durationMin, 0) : null,
       // Several sources can report the same day (import, Shortcut, manual): the largest value wins, no double count.
       activeEnergyKcal: maxOf(daily.map((x) => x.activeEnergyKcal)),

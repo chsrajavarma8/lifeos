@@ -53,13 +53,31 @@ test('settings: AI, iPhone health data and reminders tabs', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Local AI (Ollama)' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Gemini for health & food' })).toBeVisible();
   await page.getByRole('tab', { name: 'iPhone' }).click();
-  await expect(page.getByRole('heading', { name: 'iPhone Calendar → LIFEOS calendar' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Option 1 · Apple Health export' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Option 2 · iPhone Shortcut/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Create a device key' }).click();
-  await expect(page.getByRole('dialog')).toContainText('lfd_');
+  for (const h of ['Devices', 'Apple Health sync', 'iPhone Calendar sync', 'Sync history', 'Import a full Apple Health export']) {
+    await expect(page.getByRole('heading', { name: h })).toBeVisible();
+  }
+  // The phone address comes from the site itself, so it works from any network once hosted.
+  await expect(page.getByText(/\/api\/device\/health$/)).toBeVisible();
+  await page.getByLabel('Device name').fill('Raja iPhone');
+  await page.getByRole('button', { name: 'Add device and get a key' }).click();
+  const key = (await page.getByRole('dialog').locator('code').first().textContent()) ?? '';
+  expect(key).toMatch(/^lfd_/);
   await page.getByRole('button', { name: "I've copied it" }).click();
-  await expect(page.getByText('My iPhone')).toBeVisible();
+  await expect(page.getByText('Raja iPhone')).toBeVisible();
+  await expect(page.getByText('Waiting for first sync')).toBeVisible();
+  // The phone sends steps with only the key; the page then shows it as connected, with history.
+  const sent = await page.request.post('/api/device/health', { headers: { Authorization: `Bearer ${key}` }, data: { steps: 6500, activeEnergyKcal: 245, distanceKm: 4.2 } });
+  expect(sent.status()).toBe(200);
+  await page.reload();
+  await page.getByRole('tab', { name: 'iPhone' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Raja iPhone' }).getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByText('6,500 steps, 245 kcal, 4.2 km')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Saved' })).toBeVisible();
+  // Revoking needs a confirmation and then stops the key.
+  await page.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByText('Raja iPhone can no longer send data')).toBeVisible();
+  expect((await page.request.post('/api/device/health', { headers: { Authorization: `Bearer ${key}` }, data: { steps: 1 } })).status()).toBe(401);
   await page.getByRole('tab', { name: 'Look & reminders' }).click();
   await page.getByLabel('Remind me before calendar events').selectOption('15');
   await page.getByLabel('Animations').uncheck();

@@ -25,6 +25,10 @@ function fakeOllama(reply: (body: { messages: Array<{ content: string }>; format
     return json({}, 404);
   }) as typeof fetch;
 }
+const newDevice = async (c: Awaited<ReturnType<typeof signedInUser>>) => {
+  const b = (await c.post('/api/device/devices', { name: 'My iPhone' }).expect(201)).body as { device: { id: string }; token: string };
+  return { id: b.device.id, token: b.token };
+};
 const waitFor = async (fn: () => Promise<boolean>) => { for (let i = 0; i < 50; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 40)); } throw new Error('timed out'); };
 
 describe('clear your mind notebook (local model, mocked)', () => {
@@ -186,7 +190,7 @@ describe('health data from the iPhone', () => {
 
   it('iPhone Shortcut receiver: needs a device token, accepts only the health route, saves as device data', async () => {
     const c = await signedInUser(app);
-    const t = (await c.post('/api/device/tokens', { name: 'My iPhone' }).expect(201)).body;
+    const t = await newDevice(c);
     expect(t.token).toMatch(/^lfd_/);
     expect(JSON.stringify((await c.get('/api/device/info').expect(200)).body)).not.toContain(t.token);
     const dev = createDeviceApp();
@@ -201,8 +205,8 @@ describe('health data from the iPhone', () => {
     await request(dev).post('/device/health').set('Authorization', `Bearer ${t.token}`).send({ steps: -5 }).expect(400);
     // Revoked tokens stop working; others can't revoke mine.
     const other = await signedInUser(app);
-    await other.del(`/api/device/tokens/${t.id}`).expect(404);
-    await c.del(`/api/device/tokens/${t.id}`).expect(204);
+    await other.del(`/api/device/devices/${t.id}`).expect(404);
+    await c.del(`/api/device/devices/${t.id}`).expect(204);
     await request(dev).post('/device/health').set('Authorization', `Bearer ${t.token}`).send({ steps: 1 }).expect(401);
   });
 });
@@ -210,7 +214,7 @@ describe('health data from the iPhone', () => {
 describe('iPhone Calendar via Shortcut', () => {
   it('replaces the next N days of iPhone events, accepts Shortcut date shapes, and keeps them read-only', async () => {
     const c = await signedInUser(app);
-    const t = (await c.post('/api/device/tokens', { name: 'My iPhone' }).expect(201)).body;
+    const t = await newDevice(c);
     const dev = createDeviceApp();
     const d0 = today();
     const d1 = DateTime.fromISO(d0).plus({ days: 1 }).toISODate()!;

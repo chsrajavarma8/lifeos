@@ -174,6 +174,24 @@ Read this first in a new session, then continue from **Next step**.
 - Water reminders are Phase 9.
 - **No git commits yet**: git has no author identity on this machine. Run `git config --global user.name "…"` and `git config --global user.email "…"`, then each phase can be committed.
 
+## Remote iPhone sync (hosted, any network)
+
+- `POST /api/device/health` and `POST /api/device/calendar` on the hosted site (HTTPS), authenticated
+  by a per-device Bearer key (SHA-256 stored, prefix shown). They sit before the private-link gate and
+  CSRF because they use no cookies. The laptop Wi-Fi receiver serves the same router at `/device/*`.
+- Health: one row per day (`DailySteps`, source device), partial updates keep other fields, optional
+  `date`, Shortcut number formats, future/too-old dates refused.
+- Calendar: `CalendarEvent.externalKey` (phone id or fingerprint) with a unique index. Each send mirrors
+  its window: create, update in place, delete removed. Notes only with `includeNotes`. Offsets kept.
+- Devices: add / rename / regenerate key / revoke; status, last health and calendar sync, last error.
+  `DeviceSyncLog` keeps the last 200 attempts per user; Settings → iPhone shows the latest 50.
+- Limits: 16 KB health, 1 MB / 1000 events calendar, JSON only (415), 60 per minute per address,
+  120 per hour per device.
+- Migration `20261225180000_device_sync` (additive only). Guide and checklist: `docs/IPHONE_SYNC.md`.
+- Checks: API 108/108, shared 56, web 4, Playwright 24/24, typecheck, lint, web build. The Vercel
+  bundle was run on plain Node in production private-link mode: both endpoints, duplicates and errors.
+- Not verified live: the Shortcuts on a real iPhone, and the Vercel deployment itself.
+
 ## Next step
 
 Phase 6: goals (milestones, progress linked to habits, tasks, workouts, savings and study), study and career (subjects, classes, attendance, assignments, exams, study sessions, projects, job applications, certifications), and finance (minor units, accounts, transactions, CSV import with preview, budgets, savings goals, bills).

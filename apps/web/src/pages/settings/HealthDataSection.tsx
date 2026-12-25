@@ -1,17 +1,22 @@
 import { useRef, useState } from 'react';
 import { DateTime } from 'luxon';
-import { CalendarSync, Copy, FileUp, Info, KeyRound, Smartphone, Trash2 } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarSync, CheckCircle2, Copy, FileUp, History, Info, KeyRound, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
 import { api, useApi, useApiMutation } from '../../lib/queries';
 import { ApiError } from '../../lib/api';
 import { Badge, Button, Card, ErrorState, Field, Loading, Modal, useToast } from '../../components/ui';
 
 interface Preview { dryRun: boolean; days: number; records: number; from: string | null; to: string | null; lastDays: Array<{ date: string; steps: number | null; kcal: number | null; km: number | null }>; saved?: number; skipped?: number }
+interface Device {
+  id: string; name: string; keyHint: string; status: 'waiting' | 'ok' | 'error'; lastError: string | null;
+  lastUsedAt: string | null; lastHealthAt: string | null; lastCalendarAt: string | null; rotatedAt: string | null; createdAt: string;
+}
 interface DeviceInfo {
   receiver: { enabled: boolean; port: number | null; urls: string[] };
-  tokens: Array<{ id: string; name: string; lastUsedAt: string | null; createdAt: string }>;
-  lastReceived: { at: string; steps: number | null; activeEnergyKcal: number | null } | null;
+  devices: Device[];
+  lastReceived: { at: string; date: string; steps: number | null; activeEnergyKcal: number | null; distanceKm: number | null } | null;
   calendar: { events: number; lastAt: string | null };
 }
+interface SyncLog { id: string; deviceName: string; kind: 'HEALTH' | 'CALENDAR'; ok: boolean; message: string; createdAt: string }
 
 function csrf(): string {
   const m = document.cookie.split('; ').find((c) => c.startsWith('lifeos_csrf=') || c.startsWith('__Host-lifeos_csrf='));
@@ -49,7 +54,7 @@ function AppleImportCard() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Upload failed'); } finally { setBusy(null); }
   };
   return (
-    <Card title="Option 1 · Apple Health export" icon={<FileUp className="size-5" />} accent="health"
+    <Card title="Import a full Apple Health export" icon={<FileUp className="size-5" />} accent="health"
       info="Steps, active energy, walking distance, exercise minutes and flights climbed, one total per day. If both your iPhone and a watch counted steps, the larger total is used so nothing is counted twice.">
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-ink-muted">
         <li>On your iPhone open <b className="text-ink">Health</b>, tap your picture (top right), then <b className="text-ink">Export All Health Data</b>.</li>
@@ -102,107 +107,199 @@ function CopyLine({ text, label }: { text: string; label: string }) {
   );
 }
 
-function ShortcutCard() {
-  const toast = useToast();
-  const info = useApi<DeviceInfo>('/api/device/info');
-  const create = useApiMutation((name: string) => api.post<{ id: string; name: string; token: string }>('/api/device/tokens', { name }));
-  const remove = useApiMutation((id: string) => api.del(`/api/device/tokens/${id}`));
-  const [fresh, setFresh] = useState<string | null>(null);
-  if (info.isLoading) return <Card title="Option 2 · iPhone Shortcut" icon={<Smartphone className="size-5" />}><Loading /></Card>;
-  if (!info.data) return <ErrorState message={info.error?.message} onRetry={() => void info.refetch()} />;
-  const { receiver, tokens, lastReceived } = info.data;
-  const url = receiver.urls[0] ?? 'http://<this-laptop-IP>:4111/device/health';
+const ago = (iso: string | null) => (iso ? DateTime.fromISO(iso).toRelative() : null);
+const code = 'rounded bg-white/70 px-1';
+
+/** The address the phone should use. On the hosted site it works from any network. */
+function useEndpoints() {
+  const origin = window.location.origin;
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+  return { local, health: `${origin}/api/device/health`, calendar: `${origin}/api/device/calendar` };
+}
+
+function StatusBadge({ d }: { d: Device }) {
+  if (d.status === 'ok') return <Badge tone="health"><CheckCircle2 aria-hidden className="size-3" />Connected</Badge>;
+  if (d.status === 'error') return <Badge tone="highlight"><AlertTriangle aria-hidden className="size-3" />Last sync failed</Badge>;
+  return <Badge>Waiting for first sync</Badge>;
+}
+
+/** Shows a key exactly once, right after it is made. */
+function KeyModal({ token, onClose }: { token: string | null; onClose: () => void }) {
   return (
-    <Card title="Option 2 · iPhone Shortcut (daily, automatic)" icon={<Smartphone className="size-5" />} accent="productivity"
-      info="Your iPhone sends today's totals straight to LIFEOS over your home Wi-Fi. Only the health receiver is reachable from the phone, and only with your device key.">
+    <Modal open={token !== null} onClose={onClose} title="Your device key" description="Copy it into both Shortcuts now. It is shown only this once; LIFEOS keeps just a fingerprint of it, so it can't show it again.">
+      {token && <CopyLine text={token} label="device key" />}
+      <p className="mt-3 text-xs text-ink-muted">In each Shortcut, the Authorization header is <code className={code}>Bearer</code>, a space, then this key.</p>
+      <div className="mt-4 flex justify-end"><Button onClick={onClose}>I've copied it</Button></div>
+    </Modal>
+  );
+}
+
+function DevicesCard() {
+  const toast = useToast();
+  const info = useApi<DeviceInfo>('/api/device/info', { refetchInterval: 30_000 });
+  const create = useApiMutation((name: string) => api.post<{ device: Device; token: string }>('/api/device/devices', { name }));
+  const regen = useApiMutation((id: string) => api.post<{ device: Device; token: string }>(`/api/device/devices/${id}/regenerate`, {}));
+  const revoke = useApiMutation((id: string) => api.del(`/api/device/devices/${id}`));
+  const [name, setName] = useState('');
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'regen' | 'revoke'; d: Device } | null>(null);
+  if (info.isLoading) return <Card title="Devices" icon={<Smartphone className="size-5" />}><Loading /></Card>;
+  if (!info.data) return <ErrorState message={info.error?.message} onRetry={() => void info.refetch()} />;
+  const { devices } = info.data;
+
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    create.mutate(name.trim() || 'My iPhone', { onSuccess: (r) => { setFresh(r.token); setName(''); }, onError: (err) => toast(err.message) });
+  };
+  const act = () => {
+    if (!confirm) return;
+    const { kind, d } = confirm;
+    setConfirm(null);
+    if (kind === 'regen') regen.mutate(d.id, { onSuccess: (r) => setFresh(r.token), onError: (err) => toast(err.message) });
+    else revoke.mutate(d.id, { onSuccess: () => toast(`${d.name} can no longer send data`), onError: (err) => toast(err.message) });
+  };
+
+  return (
+    <Card title="Devices" icon={<Smartphone className="size-5" />} accent="productivity" className="lg:col-span-2"
+      info="Each phone gets its own key. LIFEOS stores only a fingerprint of the key, so it can't be read back. Revoking a device stops its key at once; what it already sent stays.">
       <div className="space-y-4 text-sm">
-        {!receiver.enabled ? (
-          <div className="rounded-2xl bg-highlight-soft p-3">
-            <p className="font-semibold text-ink">Turn on the phone receiver first</p>
-            <p className="mt-1 text-ink-muted">Add <code className="rounded bg-white/70 px-1">DEVICE_SYNC_PORT=4111</code> to the <code className="rounded bg-white/70 px-1">.env</code> file in the LIFEOS folder, then restart LIFEOS. Windows will ask once whether to allow it on private networks: choose <b>Private</b> only.</p>
-          </div>
+        {devices.length === 0 ? (
+          <p className="text-ink-muted">No devices yet. Add your iPhone below, then build the two Shortcuts.</p>
         ) : (
-          <div>
-            <p className="mb-1 font-semibold text-ink">Receiver address <Badge tone="health">On</Badge></p>
-            {receiver.urls.length === 0 ? <p className="text-ink-muted">Connect this laptop to Wi-Fi to get an address.</p> : receiver.urls.map((u) => <CopyLine key={u} text={u} label="address" />)}
-            <p className="mt-1 text-xs text-ink-muted">Your phone and laptop must be on the same Wi-Fi.</p>
-          </div>
-        )}
-
-        <div>
-          <p className="mb-1 font-semibold text-ink">Device keys</p>
-          {tokens.length === 0 ? <p className="text-ink-muted">No device keys yet.</p> : (
-            <ul className="space-y-1">
-              {tokens.map((t) => (
-                <li key={t.id} className="flex items-center gap-2 rounded-xl bg-white/60 px-3 py-1.5">
+          <ul className="space-y-2">
+            {devices.map((d) => (
+              <li key={d.id} className="rounded-2xl bg-white/60 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <KeyRound aria-hidden className="size-4 text-ink-muted" />
-                  <span className="flex-1">{t.name}</span>
-                  <span className="text-xs text-ink-muted">{t.lastUsedAt ? `used ${DateTime.fromISO(t.lastUsedAt).toRelative()}` : 'never used'}</span>
-                  <button type="button" aria-label={`Remove ${t.name}`} className="rounded-lg p-1 text-ink-muted hover:bg-danger-soft hover:text-danger"
-                    onClick={() => remove.mutate(t.id, { onSuccess: () => toast('Device key removed') })}><Trash2 aria-hidden className="size-4" /></button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Button size="sm" variant="secondary" className="mt-2" disabled={create.isPending || tokens.length >= 5}
-            onClick={() => create.mutate('My iPhone', { onSuccess: (r) => setFresh(r.token), onError: (e) => toast(e.message) })}>Create a device key</Button>
-        </div>
-
-        {lastReceived && <p className="text-xs text-ink-muted">Last received {DateTime.fromISO(lastReceived.at).toRelative()}: {lastReceived.steps?.toLocaleString('en-IN')} steps{lastReceived.activeEnergyKcal !== null ? `, ${Math.round(lastReceived.activeEnergyKcal)} kcal` : ''}.</p>}
-
-        <details className="rounded-2xl bg-white/55 p-3">
-          <summary className="cursor-pointer font-semibold text-ink">Build the Shortcut (about 5 minutes)</summary>
-          <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-ink-muted">
-            <li>Open <b className="text-ink">Shortcuts</b> on your iPhone and tap <b className="text-ink">+</b>.</li>
-            <li>Add <b className="text-ink">Find Health Samples</b>: type <i>Steps</i>, start date <i>is today</i>. Then add <b className="text-ink">Calculate Statistics</b> → <i>Sum</i>. Rename the result “Steps”.</li>
-            <li>Repeat for <i>Active Energy</i> (call it “Energy”) and <i>Walking + Running Distance</i> (“Distance”, in km).</li>
-            <li>Add <b className="text-ink">Get Contents of URL</b> with the receiver address above. Tap ▸: Method <b className="text-ink">POST</b>; add header <code className="rounded bg-white/70 px-1">Authorization</code> = <code className="rounded bg-white/70 px-1">Bearer</code> + a space + your device key; Request Body <b className="text-ink">JSON</b> with number fields <code>steps</code>, <code>activeEnergyKcal</code>, <code>distanceKm</code> set to the three results.</li>
-            <li>Run it once. LIFEOS replies “LIFEOS saved … steps”.</li>
-            <li>Make it automatic: <b className="text-ink">Automation</b> tab → <b className="text-ink">Time of Day</b> (for example 9 PM, daily) → run your shortcut → turn off “Ask before running”.</li>
-          </ol>
-          <p className="mt-2 text-xs text-ink-faint">Action names can differ a little between iOS versions. Health may ask you once to allow Shortcuts to read Steps, Active Energy and Distance. Sending again on the same day updates that day.</p>
-          <p className="mt-2 text-xs text-ink-muted">Test from this laptop: <code className="break-all rounded bg-white/70 px-1">curl -X POST {url} -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" -d "{'{'}\"steps\":1234{'}'}"</code></p>
-        </details>
+                  <span className="font-semibold text-ink">{d.name}</span>
+                  <code className="text-xs text-ink-faint">{d.keyHint}</code>
+                  <StatusBadge d={d} />
+                  <span className="ml-auto flex gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setConfirm({ kind: 'regen', d })}><RefreshCw aria-hidden className="size-4" />New key</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirm({ kind: 'revoke', d })}><Trash2 aria-hidden className="size-4" />Revoke</Button>
+                  </span>
+                </div>
+                <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-ink-muted sm:grid-cols-3">
+                  <div><dt className="inline">Health: </dt><dd className="inline text-ink">{ago(d.lastHealthAt) ?? 'not synced yet'}</dd></div>
+                  <div><dt className="inline">Calendar: </dt><dd className="inline text-ink">{ago(d.lastCalendarAt) ?? 'not synced yet'}</dd></div>
+                  <div><dt className="inline">Added: </dt><dd className="inline text-ink">{DateTime.fromISO(d.createdAt).toFormat('d LLL yyyy')}{d.rotatedAt ? ` · key renewed ${ago(d.rotatedAt)}` : ''}</dd></div>
+                </dl>
+                {d.lastError && <p role="alert" className="mt-2 rounded-xl bg-highlight-soft px-3 py-1.5 text-xs text-ink">{d.lastError}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={add} className="flex flex-wrap items-end gap-2">
+          <Field label="Device name" className="min-w-48 flex-1">
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="My iPhone" />
+          </Field>
+          <Button type="submit" variant="secondary" loading={create.isPending} disabled={devices.length >= 10}>Add device and get a key</Button>
+        </form>
       </div>
 
-      <Modal open={fresh !== null} onClose={() => setFresh(null)} title="Your device key" description="Copy it into the Shortcut now. It is shown only once; LIFEOS keeps just a fingerprint of it.">
-        {fresh && <CopyLine text={fresh} label="device key" />}
-        <div className="mt-4 flex justify-end"><Button onClick={() => setFresh(null)}>I've copied it</Button></div>
+      <KeyModal token={fresh} onClose={() => setFresh(null)} />
+      <Modal open={confirm !== null} onClose={() => setConfirm(null)}
+        title={confirm?.kind === 'regen' ? `New key for ${confirm.d.name}?` : `Revoke ${confirm?.d.name}?`}
+        description={confirm?.kind === 'regen'
+          ? 'The current key stops working straight away. Put the new key into both Shortcuts on the phone.'
+          : 'Its key stops working straight away. Steps and events it already sent stay in LIFEOS.'}>
+        <div className="mt-2 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
+          <Button variant={confirm?.kind === 'revoke' ? 'danger' : 'primary'} onClick={act}>{confirm?.kind === 'regen' ? 'Make a new key' : 'Revoke'}</Button>
+        </div>
       </Modal>
     </Card>
   );
 }
 
-function CalendarShortcutCard() {
-  const info = useApi<DeviceInfo>('/api/device/info');
-  const d = info.data;
-  const url = (d?.receiver.urls[0] ?? 'http://<this-laptop-IP>:4111/device/health').replace(/\/device\/health$/, '/device/calendar');
+function WifiNote({ info }: { info: DeviceInfo | undefined }) {
+  const ep = useEndpoints();
+  if (!ep.local) return null;
   return (
-    <Card title="iPhone Calendar → LIFEOS calendar" icon={<CalendarSync className="size-5" />} accent="productivity" className="lg:col-span-2"
-      info="Your iPhone's Calendar app (including any iCloud, Google or Outlook calendars on it) is sent to LIFEOS by a Shortcut. Each run replaces the iPhone events for the next 30 days, so changes and deletions on the phone come through. They are read-only here.">
-      <div className="grid gap-5 text-sm lg:grid-cols-2">
-        <div className="space-y-3">
-          <p className="text-ink-muted">Uses the same receiver and device key as steps (Option 2 above).</p>
-          {d?.receiver.enabled && d.receiver.urls.length > 0 ? <CopyLine text={url} label="calendar address" /> : <p className="rounded-xl bg-highlight-soft px-3 py-2">Turn on the phone receiver first (see Option 2).</p>}
-          <p className="text-ink-muted">
-            {d?.calendar.lastAt ? <>Last received {DateTime.fromISO(d.calendar.lastAt).toRelative()} · <b className="text-ink">{d.calendar.events}</b> iPhone {d.calendar.events === 1 ? 'event' : 'events'} in LIFEOS.</> : 'Nothing received from the iPhone Calendar yet.'}
-          </p>
-          <p className="text-xs text-ink-faint">If your phone shows your Google calendar too, don't also connect Google Calendar in Integrations, or events will appear twice.</p>
-        </div>
-        <details className="rounded-2xl bg-white/55 p-3" open>
-          <summary className="cursor-pointer font-semibold text-ink">Build the calendar Shortcut</summary>
+    <p className="rounded-xl bg-highlight-soft px-3 py-2 text-xs text-ink">
+      You're on the laptop copy of LIFEOS. For syncing from any network, open Settings → iPhone on your hosted site and copy the address from there.
+      {info?.receiver.enabled && info.receiver.urls[0] ? <> Home Wi-Fi only: <code className={code}>{info.receiver.urls[0]}</code>.</> : null}
+    </p>
+  );
+}
+
+function HealthSyncCard() {
+  const ep = useEndpoints();
+  const info = useApi<DeviceInfo>('/api/device/info');
+  const last = info.data?.lastReceived;
+  return (
+    <Card title="Apple Health sync" icon={<Activity className="size-5" />} accent="health"
+      info="A Shortcut on your iPhone reads today's steps, active energy and walking + running distance from Apple Health and sends them here over HTTPS. Sending again the same day updates that day.">
+      <div className="space-y-3 text-sm">
+        <CopyLine text={ep.health} label="health address" />
+        <WifiNote info={info.data} />
+        <p className="text-ink-muted">
+          {last ? <>Last received {ago(last.at)} for {DateTime.fromISO(last.date).toFormat('d LLL')}: <b className="text-ink">{[last.steps !== null && `${last.steps.toLocaleString('en-IN')} steps`, last.activeEnergyKcal !== null && `${Math.round(last.activeEnergyKcal)} kcal`, last.distanceKm !== null && `${last.distanceKm} km`].filter(Boolean).join(', ')}</b>.</> : 'Nothing received from Apple Health yet.'}
+        </p>
+        <details className="rounded-2xl bg-white/55 p-3">
+          <summary className="cursor-pointer font-semibold text-ink">Build the Health Shortcut (about 5 minutes)</summary>
           <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-ink-muted">
-            <li>New Shortcut → add <b className="text-ink">Find Calendar Events</b>: <i>Start Date is in the next 30 days</i>, sort by Start Date, no limit.</li>
-            <li>Add <b className="text-ink">Repeat with Each</b> (the events). Inside it add <b className="text-ink">Dictionary</b> with keys:
-              <code className="mx-1">title</code> = Repeat Item's Title, <code className="mx-1">start</code> = Start Date, <code className="mx-1">end</code> = End Date, <code className="mx-1">allDay</code> = Is All Day, <code className="mx-1">location</code> = Location, <code className="mx-1">calendar</code> = Calendar.
-              Tap each date and set <b className="text-ink">Date Format → ISO 8601</b> (include time).</li>
-            <li>After <b className="text-ink">End Repeat</b>, add <b className="text-ink">Get Contents of URL</b> with the address on the left: Method <b className="text-ink">POST</b>, header <code>Authorization</code> = <code>Bearer</code> + space + your device key, Request Body <b className="text-ink">JSON</b> with one field <code>events</code> (type Array) = <i>Repeat Results</i>.</li>
-            <li>Run it. LIFEOS replies “LIFEOS saved … events”.</li>
-            <li><b className="text-ink">Automation</b> → Time of Day, every hour or a few times a day (or “When I open Calendar”) → run it, without asking.</li>
+            <li>Open <b className="text-ink">Shortcuts</b> → <b className="text-ink">+</b>. Name it “LIFEOS Health”.</li>
+            <li>Add <b className="text-ink">Find Health Samples</b>: Type <i>Steps</i>, Start Date <i>is today</i>. Add <b className="text-ink">Calculate Statistics</b> → <i>Sum</i>.</li>
+            <li>Do the same for <i>Active Energy</i> and <i>Walking + Running Distance</i> (unit km).</li>
+            <li>Add <b className="text-ink">Get Contents of URL</b> with the address above. Tap ▸ Show More: Method <b className="text-ink">POST</b>; Headers <code className={code}>Authorization</code> = <code className={code}>Bearer YOUR_DEVICE_KEY</code> and <code className={code}>Content-Type</code> = <code className={code}>application/json</code>; Request Body <b className="text-ink">JSON</b> with Number fields <code>steps</code>, <code>activeEnergyKcal</code>, <code>distanceKm</code> set to the three sums.</li>
+            <li>Add <b className="text-ink">Show Result</b> (Contents of URL) and run it once. You should see “LIFEOS saved … steps”.</li>
+            <li><b className="text-ink">Automation</b> → <b className="text-ink">+</b> → <b className="text-ink">Time of Day</b>, e.g. every 2 hours or 9 PM daily → LIFEOS Health → <b className="text-ink">Run Immediately</b>.</li>
           </ol>
-          <p className="mt-2 text-xs text-ink-faint">Action names can differ slightly between iOS versions. Calendar may ask once to allow Shortcuts access. Notes are not sent unless you add a <code>notes</code> key.</p>
+          <p className="mt-2 text-xs text-ink-faint">Missing fields are fine: only what you send is changed. To send a past day add a Text field <code>date</code> like 2026-12-24.</p>
         </details>
       </div>
+    </Card>
+  );
+}
+
+function CalendarSyncCard() {
+  const ep = useEndpoints();
+  const info = useApi<DeviceInfo>('/api/device/info');
+  const d = info.data;
+  return (
+    <Card title="iPhone Calendar sync" icon={<CalendarSync className="size-5" />} accent="productivity"
+      info="A Shortcut sends the next 30 days of your iPhone's Calendar (including iCloud, Google or Outlook calendars on the phone). New events are added, changed ones updated, and ones you deleted or cancelled on the phone are removed. They are read-only in LIFEOS; events you made in LIFEOS are never touched.">
+      <div className="space-y-3 text-sm">
+        <CopyLine text={ep.calendar} label="calendar address" />
+        <WifiNote info={d} />
+        <p className="text-ink-muted">
+          {d?.calendar.lastAt ? <>Last synced {ago(d.calendar.lastAt)} · <b className="text-ink">{d.calendar.events}</b> iPhone {d.calendar.events === 1 ? 'event' : 'events'} in LIFEOS.</> : 'Nothing received from the iPhone Calendar yet.'}
+        </p>
+        <details className="rounded-2xl bg-white/55 p-3">
+          <summary className="cursor-pointer font-semibold text-ink">Build the Calendar Shortcut</summary>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-ink-muted">
+            <li>New Shortcut “LIFEOS Calendar” → <b className="text-ink">Find Calendar Events</b> where <i>Start Date is in the next 30 days</i>, sort by Start Date, no limit.</li>
+            <li><b className="text-ink">Repeat with Each</b> event → inside it a <b className="text-ink">Dictionary</b>: <code>title</code> = Title, <code>start</code> = Start Date, <code>end</code> = End Date, <code>allDay</code> = Is All Day (Boolean), <code>location</code> = Location, <code>calendar</code> = Calendar. Tap each date → <b className="text-ink">Date Format: ISO 8601</b>, include time.</li>
+            <li>After <b className="text-ink">End Repeat</b>: <b className="text-ink">Get Contents of URL</b> with the address above, Method <b className="text-ink">POST</b>, the same two headers as the Health Shortcut, Request Body <b className="text-ink">JSON</b> with an Array field <code>events</code> = <i>Repeat Results</i>.</li>
+            <li>Run it once: “LIFEOS synced … events”.</li>
+            <li><b className="text-ink">Automation</b> → Time of Day every few hours (or “When Calendar is closed”) → Run Immediately.</li>
+          </ol>
+          <p className="mt-2 text-xs text-ink-faint">Notes stay on the phone. To send them, add a <code>notes</code> key and, next to <code>events</code>, a Boolean field <code>includeNotes</code> = true. If Google Calendar is also connected in Integrations, the same event may show twice.</p>
+        </details>
+      </div>
+    </Card>
+  );
+}
+
+function SyncHistoryCard() {
+  const log = useApi<{ logs: SyncLog[] }>('/api/device/sync-log', { refetchInterval: 30_000 });
+  return (
+    <Card title="Sync history" icon={<History className="size-5" />} className="lg:col-span-2" info="The last 50 syncs from your devices, newest first. Failed ones say what to fix.">
+      {log.isLoading ? <Loading /> : !log.data ? <ErrorState message={log.error?.message} onRetry={() => void log.refetch()} /> : log.data.logs.length === 0 ? (
+        <p className="text-sm text-ink-muted">No syncs yet. Run one of the Shortcuts once and it shows up here.</p>
+      ) : (
+        <ul className="max-h-80 divide-y divide-white/60 overflow-y-auto text-sm">
+          {log.data.logs.map((l) => (
+            <li key={l.id} className="flex items-start gap-3 py-2">
+              {l.ok ? <CheckCircle2 aria-label="Succeeded" className="mt-0.5 size-4 shrink-0 text-health" /> : <AlertTriangle aria-label="Failed" className="mt-0.5 size-4 shrink-0 text-danger" />}
+              <span className="w-20 shrink-0 font-medium text-ink">{l.kind === 'HEALTH' ? 'Health' : 'Calendar'}</span>
+              <span className={l.ok ? 'min-w-0 flex-1 text-ink-muted' : 'min-w-0 flex-1 text-ink'}>{l.message}</span>
+              <span className="shrink-0 text-right text-xs text-ink-faint" title={DateTime.fromISO(l.createdAt).toFormat('d LLL yyyy, HH:mm:ss')}>{l.deviceName} · {ago(l.createdAt)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
@@ -211,17 +308,18 @@ export function HealthDataSection() {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2">
+        <DevicesCard />
+        <HealthSyncCard />
+        <CalendarSyncCard />
+        <SyncHistoryCard />
         <AppleImportCard />
-        <ShortcutCard />
-        <CalendarShortcutCard />
+        <Card title="Why not Google Fit or Google Health?" icon={<Info className="size-5" />}>
+          <p className="text-sm text-ink-muted">
+            Google stopped accepting new developers for the Google Fit APIs in May 2024, so LIFEOS can't read Fit data.
+            Your iPhone already records steps and active energy in Apple Health, so the Shortcut and the export import read from there. You can still type steps by hand on the Health page.
+          </p>
+        </Card>
       </div>
-      <Card title="Why not Google Fit or Google Health?" icon={<Info className="size-5" />}>
-        <p className="text-sm text-ink-muted">
-          Google stopped accepting new developers for the Google Fit APIs in May 2024 and is moving them into the Google Health app, so a new app like LIFEOS can't sign up to read Fit data.
-          Your iPhone already records steps and active energy in Apple Health, so the two options above read from there. You can still type steps by hand on the Health page.
-          Sleep tracking is turned off in LIFEOS.
-        </p>
-      </Card>
     </div>
   );
 }

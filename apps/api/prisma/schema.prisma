@@ -289,65 +289,66 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions          Session[]
-  profile           Profile?
-  preferences       Preferences?
-  onboarding        OnboardingState?
-  googleAccount     GoogleAccount?
-  syncedCalendars   SyncedCalendar[]
-  calendarEvents    CalendarEvent[]
-  syncLogs          SyncLog[]
-  tasks             Task[]
-  planProposals     PlanProposal[]
-  planBlocks        PlanBlock[]
-  reminders         Reminder[]
+  sessions           Session[]
+  profile            Profile?
+  preferences        Preferences?
+  onboarding         OnboardingState?
+  googleAccount      GoogleAccount?
+  syncedCalendars    SyncedCalendar[]
+  calendarEvents     CalendarEvent[]
+  syncLogs           SyncLog[]
+  tasks              Task[]
+  planProposals      PlanProposal[]
+  planBlocks         PlanBlock[]
+  reminders          Reminder[]
   reminderDeliveries ReminderDelivery[]
-  pushSubscriptions PushSubscription[]
-  bodyMetrics       BodyMetric[]
-  wellnessLogs      WellnessLog[]
-  sleepLogs         SleepLog[]
-  waterLogs         WaterLog[]
-  activitySessions  ActivitySession[]
-  dailySteps        DailySteps[]
-  exercises         Exercise[]
-  routines          Routine[]
-  routineExercises  RoutineExercise[]
-  workouts          Workout[]
-  workoutSets       WorkoutSet[]
-  foodItems         FoodItem[]
-  meals             Meal[]
-  mealItems         MealItem[]
-  mealPlans         MealPlan[]
-  mealPlanItems     MealPlanItem[]
-  groceryItems      GroceryItem[]
-  habits            Habit[]
-  habitPauses       HabitPause[]
-  habitLogs         HabitLog[]
-  goals             Goal[]
-  goalMilestones    GoalMilestone[]
-  courses           Course[]
-  classSessions     ClassSession[]
-  attendanceNotes   AttendanceNote[]
-  exams             Exam[]
-  assignments       Assignment[]
-  projects          Project[]
-  studySessions     StudySession[]
-  roadmaps          Roadmap[]
-  roadmapSteps      RoadmapStep[]
-  applications      InternshipApplication[]
-  certifications    Certification[]
-  interviewPreps    InterviewPrep[]
-  transactions      Transaction[]
-  budgets           Budget[]
-  savingsGoals      SavingsGoal[]
-  recurringBills    RecurringBill[]
-  importantDates    ImportantDate[]
-  aiConversations   AiConversation[]
-  aiMessages        AiMessage[]
-  auditLogs         AuditLog[]
-  reviews           Review[]
+  pushSubscriptions  PushSubscription[]
+  bodyMetrics        BodyMetric[]
+  wellnessLogs       WellnessLog[]
+  sleepLogs          SleepLog[]
+  waterLogs          WaterLog[]
+  activitySessions   ActivitySession[]
+  dailySteps         DailySteps[]
+  exercises          Exercise[]
+  routines           Routine[]
+  routineExercises   RoutineExercise[]
+  workouts           Workout[]
+  workoutSets        WorkoutSet[]
+  foodItems          FoodItem[]
+  meals              Meal[]
+  mealItems          MealItem[]
+  mealPlans          MealPlan[]
+  mealPlanItems      MealPlanItem[]
+  groceryItems       GroceryItem[]
+  habits             Habit[]
+  habitPauses        HabitPause[]
+  habitLogs          HabitLog[]
+  goals              Goal[]
+  goalMilestones     GoalMilestone[]
+  courses            Course[]
+  classSessions      ClassSession[]
+  attendanceNotes    AttendanceNote[]
+  exams              Exam[]
+  assignments        Assignment[]
+  projects           Project[]
+  studySessions      StudySession[]
+  roadmaps           Roadmap[]
+  roadmapSteps       RoadmapStep[]
+  applications       InternshipApplication[]
+  certifications     Certification[]
+  interviewPreps     InterviewPrep[]
+  transactions       Transaction[]
+  budgets            Budget[]
+  savingsGoals       SavingsGoal[]
+  recurringBills     RecurringBill[]
+  importantDates     ImportantDate[]
+  aiConversations    AiConversation[]
+  aiMessages         AiMessage[]
+  auditLogs          AuditLog[]
+  reviews            Review[]
   integrationSecrets IntegrationSecret[]
   thoughtNotes       ThoughtNote[]
+  deviceSyncLogs     DeviceSyncLog[]
   deviceTokens       DeviceToken[]
 }
 
@@ -380,12 +381,12 @@ model Profile {
 }
 
 model Preferences {
-  id                   String   @id @default(cuid())
-  userId               String   @unique
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   // Targets: null until the user sets them, so no score is invented.
   waterTargetMl        Int?
-  glassSizeMl          Int      @default(250)
+  glassSizeMl          Int       @default(250)
   sleepTargetMin       Int?
   stepsTarget          Int?
   activeMinutesTarget  Int?
@@ -398,9 +399,9 @@ model Preferences {
   sleepTime            String?
   workStart            String?
   workEnd              String?
-  workDays             Int[]    @default([])
+  workDays             Int[]     @default([])
   /// ISO weekday the calendar week starts on: 7 = Sunday (default), 1 = Monday.
-  weekStart            Int      @default(7)
+  weekStart            Int       @default(7)
   preferredWorkoutTime String?
   mealTimes            Json?
   freeTime             Json?
@@ -408,35 +409,35 @@ model Preferences {
   fitnessGoal          String?
   fitnessLevel         String?
   experience           String?
-  equipment            String[] @default([])
+  equipment            String[]  @default([])
   gymAccess            Boolean?
   recoveryNeeds        String?
   walkingPreference    String?
   diet                 String?
-  foodRestrictions     String[] @default([])
+  foodRestrictions     String[]  @default([])
   foodBudgetMinor      Int?
   healthConsiderations String?
   // Habits & growth
   personalDevelopment  String?
   // Notifications
-  notificationsEnabled Boolean  @default(false)
-  quietHoursRespect    Boolean  @default(true)
+  notificationsEnabled Boolean   @default(false)
+  quietHoursRespect    Boolean   @default(true)
   // AI
   aiConsentAt          DateTime?
-  aiExcludeHealth      Boolean  @default(false)
-  aiExcludeFinance     Boolean  @default(false)
+  aiExcludeHealth      Boolean   @default(false)
+  aiExcludeFinance     Boolean   @default(false)
   /// Local Ollama model for notes, suggestions and planning (Gemini is used only for health and food).
   ollamaModel          String?
   // Look and feel
-  animationsEnabled    Boolean  @default(true)
+  animationsEnabled    Boolean   @default(true)
   // Reminders (shown as desktop notifications while LIFEOS is open)
-  eventReminderMin     Int?     @default(10)
+  eventReminderMin     Int?      @default(10)
   waterReminderMin     Int?
   // Weather widget
-  weatherCity          String   @default("Visakhapatnam")
+  weatherCity          String    @default("Visakhapatnam")
   weatherLat           Float?
   weatherLon           Float?
-  updatedAt            DateTime @updatedAt
+  updatedAt            DateTime  @updatedAt
 }
 
 model OnboardingState {
@@ -454,21 +455,21 @@ model OnboardingState {
 // ───────────────────────────── Google Calendar ─────────────────────────────
 
 model GoogleAccount {
-  id                  String              @id @default(cuid())
-  userId              String              @unique
-  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  googleSub           String
-  email               String?
+  id                   String              @id @default(cuid())
+  userId               String              @unique
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleSub            String
+  email                String?
   /// AES-256-GCM ciphertext (iv:tag:data, base64). Never returned by the API or exported.
-  accessTokenEnc      String?
-  refreshTokenEnc     String?
+  accessTokenEnc       String?
+  refreshTokenEnc      String?
   accessTokenExpiresAt DateTime?
-  scopes              String[]            @default([])
-  status              GoogleAccountStatus @default(ACTIVE)
-  lastError           String?
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
-  calendars           SyncedCalendar[]
+  scopes               String[]            @default([])
+  status               GoogleAccountStatus @default(ACTIVE)
+  lastError            String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  calendars            SyncedCalendar[]
 }
 
 model SyncedCalendar {
@@ -502,6 +503,8 @@ model CalendarEvent {
   syncedCalendarId String?
   syncedCalendar   SyncedCalendar? @relation(fields: [syncedCalendarId], references: [id], onDelete: Cascade)
   googleEventId    String?
+  /// Stable key for events from a device (iPhone Calendar): the event's own identifier, or a fingerprint.
+  externalKey      String?
   /// For instances of a recurring Google event: the master event id.
   recurringEventId String?
   originalStartAt  DateTime?
@@ -527,6 +530,7 @@ model CalendarEvent {
   updatedAt        DateTime        @updatedAt
 
   @@unique([syncedCalendarId, googleEventId])
+  @@unique([userId, externalKey])
   @@index([userId, startAt])
   @@index([userId, endAt])
 }
@@ -581,21 +585,21 @@ model Task {
 }
 
 model PlanProposal {
-  id          String         @id @default(cuid())
-  userId      String
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind        ProposalKind
-  origin      ProposalOrigin @default(SCHEDULER)
-  status      ProposalStatus @default(PENDING)
-  title       String
-  summary     String?
-  rangeStart  DateTime       @db.Date
-  rangeEnd    DateTime       @db.Date
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       ProposalKind
+  origin     ProposalOrigin @default(SCHEDULER)
+  status     ProposalStatus @default(PENDING)
+  title      String
+  summary    String?
+  rangeStart DateTime       @db.Date
+  rangeEnd   DateTime       @db.Date
   /// The exact changes the user sees before approving.
-  payload     Json
-  decidedAt   DateTime?
-  createdAt   DateTime       @default(now())
-  blocks      PlanBlock[]
+  payload    Json
+  decidedAt  DateTime?
+  createdAt  DateTime       @default(now())
+  blocks     PlanBlock[]
 
   @@index([userId, status])
   @@index([userId, rangeStart])
@@ -691,19 +695,19 @@ model PushSubscription {
 // ───────────────────────────── Health ─────────────────────────────
 
 model BodyMetric {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date        DateTime @db.Date
-  measuredAt  DateTime
-  weightKg    Float?
-  heightCm    Float?
-  restingHr   Int?
-  systolic    Int?
-  diastolic   Int?
-  notes       String?
-  source      Source   @default(manual)
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date       DateTime @db.Date
+  measuredAt DateTime
+  weightKg   Float?
+  heightCm   Float?
+  restingHr  Int?
+  systolic   Int?
+  diastolic  Int?
+  notes      String?
+  source     Source   @default(manual)
+  createdAt  DateTime @default(now())
 
   @@index([userId, date])
 }
@@ -757,37 +761,38 @@ model WaterLog {
 }
 
 model ActivitySession {
-  id           String       @id @default(cuid())
-  userId       String
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date         DateTime     @db.Date
-  type         ActivityType @default(WALK)
-  startedAt    DateTime
-  durationMin  Int
-  distanceKm   Float?
-  steps        Int?
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime     @db.Date
+  type        ActivityType @default(WALK)
+  startedAt   DateTime
+  durationMin Int
+  distanceKm  Float?
+  steps       Int?
   /// Always an estimate.
-  caloriesEst  Int?
-  notes        String?
-  source       Source       @default(manual)
-  createdAt    DateTime     @default(now())
+  caloriesEst Int?
+  notes       String?
+  source      Source       @default(manual)
+  createdAt   DateTime     @default(now())
 
   @@index([userId, date])
 }
 
 model DailySteps {
-  id            String   @id @default(cuid())
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date          DateTime @db.Date
-  steps         Int
-  activeMinutes Int?
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date             DateTime @db.Date
+  /// null when a device sent other metrics (e.g. active energy) for a day without steps.
+  steps            Int?
+  activeMinutes    Int?
   /// From Apple Health or the iPhone Shortcut; null when the device didn't report it.
   activeEnergyKcal Float?
   distanceKm       Float?
   flightsClimbed   Int?
-  source        Source   @default(manual)
-  updatedAt     DateTime @updatedAt
+  source           Source   @default(manual)
+  updatedAt        DateTime @updatedAt
 
   @@unique([userId, date, source])
   @@index([userId, date])
@@ -796,19 +801,19 @@ model DailySteps {
 // ───────────────────────────── Fitness ─────────────────────────────
 
 model Exercise {
-  id          String           @id @default(cuid())
+  id           String            @id @default(cuid())
   /// null = built-in library
-  userId      String?
-  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name        String
-  category    ExerciseCategory
-  equipment   String?
-  description String?
+  userId       String?
+  user         User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  category     ExerciseCategory
+  equipment    String?
+  description  String?
   /// e.g. 'reps', 'time', 'distance'
-  measure     String           @default("reps")
-  createdAt   DateTime         @default(now())
+  measure      String            @default("reps")
+  createdAt    DateTime          @default(now())
   routineItems RoutineExercise[]
-  sets        WorkoutSet[]
+  sets         WorkoutSet[]
 
   @@index([userId])
   @@index([category])
@@ -1059,27 +1064,27 @@ model HabitLog {
 }
 
 model Goal {
-  id           String           @id @default(cuid())
-  userId       String
-  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category     GoalCategory
-  title        String
-  description  String?
-  status       GoalStatus       @default(ACTIVE)
-  targetDate   DateTime?        @db.Date
-  progressMode GoalProgressMode @default(MANUAL)
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      GoalCategory
+  title         String
+  description   String?
+  status        GoalStatus       @default(ACTIVE)
+  targetDate    DateTime?        @db.Date
+  progressMode  GoalProgressMode @default(MANUAL)
   manualPercent Int?
   /// For METRIC goals, e.g. 'weightKg', 'savingsMinor', 'studyMinutes', 'steps'.
-  metricKey    String?
-  startValue   Float?
-  targetValue  Float?
+  metricKey     String?
+  startValue    Float?
+  targetValue   Float?
   savingsGoalId String?
-  source       Source           @default(manual)
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  milestones   GoalMilestone[]
-  habits       Habit[]          @relation("GoalHabits")
-  tasks        Task[]
+  source        Source           @default(manual)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  milestones    GoalMilestone[]
+  habits        Habit[]          @relation("GoalHabits")
+  tasks         Task[]
 
   @@index([userId])
 }
@@ -1102,20 +1107,20 @@ model GoalMilestone {
 // ───────────────────────────── Study & career ─────────────────────────────
 
 model Course {
-  id         String           @id @default(cuid())
-  userId     String
-  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name       String
-  code       String?
-  instructor String?
-  color      String?
-  term       String?
-  source     Source           @default(manual)
-  createdAt  DateTime         @default(now())
-  classes    ClassSession[]
-  attendance AttendanceNote[]
-  exams      Exam[]
-  assignments Assignment[]
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  code          String?
+  instructor    String?
+  color         String?
+  term          String?
+  source        Source           @default(manual)
+  createdAt     DateTime         @default(now())
+  classes       ClassSession[]
+  attendance    AttendanceNote[]
+  exams         Exam[]
+  assignments   Assignment[]
   studySessions StudySession[]
 
   @@index([userId])
@@ -1349,21 +1354,21 @@ model SavingsGoal {
 }
 
 model RecurringBill {
-  id             String        @id @default(cuid())
-  userId         String
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String
-  amountMinor    Int
-  currency       String        @default("INR")
-  frequency      BillFrequency @default(MONTHLY)
-  nextDueDate    DateTime      @db.Date
-  category       String?
-  isSubscription Boolean       @default(false)
+  id               String        @id @default(cuid())
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  amountMinor      Int
+  currency         String        @default("INR")
+  frequency        BillFrequency @default(MONTHLY)
+  nextDueDate      DateTime      @db.Date
+  category         String?
+  isSubscription   Boolean       @default(false)
   remindDaysBefore Int?
-  active         Boolean       @default(true)
-  source         Source        @default(manual)
-  createdAt      DateTime      @default(now())
-  transactions   Transaction[]
+  active           Boolean       @default(true)
+  source           Source        @default(manual)
+  createdAt        DateTime      @default(now())
+  transactions     Transaction[]
 
   @@index([userId, nextDueDate])
 }
@@ -1470,30 +1475,63 @@ enum AiJobStatus {
 /// "Clear your mind" notebook. A note is never edited: only created (and deleted, if the user wants).
 /// The local model rewrites it in clear English and summarises it; the original is always kept.
 model ThoughtNote {
-  id         String      @id @default(cuid())
-  userId     String
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  body       String
-  polished   String?
-  summary    String?
-  mood       String?
-  aiStatus   AiJobStatus @default(PENDING)
-  aiModel    String?
-  aiError    String?
-  createdAt  DateTime    @default(now())
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  polished  String?
+  summary   String?
+  mood      String?
+  aiStatus  AiJobStatus @default(PENDING)
+  aiModel   String?
+  aiError   String?
+  createdAt DateTime    @default(now())
 
   @@index([userId, createdAt])
 }
 
 /// A token an iPhone Shortcut uses to send steps and active energy. Only its SHA-256 hash is stored.
+/// A registered device (e.g. an iPhone running the LIFEOS Shortcuts). One active key per device:
+/// only its sha256 hash is stored; regenerating replaces the hash and keeps the device and its history.
 model DeviceToken {
-  id         String    @id @default(cuid())
-  userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name       String
-  tokenHash  String    @unique
-  lastUsedAt DateTime?
-  createdAt  DateTime  @default(now())
+  id             String          @id @default(cuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  tokenHash      String          @unique
+  /// First characters of the key (e.g. "lfd_3f9a"), to recognise it without revealing it.
+  tokenPrefix    String          @default("")
+  lastUsedAt     DateTime?
+  lastHealthAt   DateTime?
+  lastCalendarAt DateTime?
+  /// "ok" or "error" for the latest sync attempt.
+  lastStatus     String?
+  lastError      String?
+  rotatedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  syncLogs       DeviceSyncLog[]
 
   @@index([userId])
+}
+
+enum DeviceSyncKind {
+  HEALTH
+  CALENDAR
+}
+
+/// One row per sync attempt from a device. Keeps the device name so history survives revoking it.
+model DeviceSyncLog {
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId   String?
+  device     DeviceToken?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  deviceName String
+  kind       DeviceSyncKind
+  ok         Boolean
+  message    String
+  details    Json?
+  createdAt  DateTime       @default(now())
+
+  @@index([userId, createdAt])
 }

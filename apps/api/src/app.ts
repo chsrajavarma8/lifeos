@@ -27,6 +27,7 @@ import { dashboardRouter } from './routes/dashboard';
 import { googleRouter, integrationsRouter } from './routes/integrations';
 import { aiRouter, notesRouter } from './routes/ai';
 import { deviceRouter } from './routes/device';
+import { deviceSyncRouter } from './services/deviceSync';
 import { requireAuth } from './middleware/auth';
 
 export interface AppOptions {
@@ -84,6 +85,10 @@ export function createApp(opts: AppOptions = {}) {
       autoLogging: { ignore: (req) => req.url === '/api/health' },
     }),
   );
+
+  // Phone sync (iPhone Shortcuts): device key auth, no cookies, so it sits before the private-link gate
+  // and CSRF. It parses its own small JSON bodies (16 KB health, 1 MB calendar), so it comes first.
+  app.use('/api/device', deviceSyncRouter());
 
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
