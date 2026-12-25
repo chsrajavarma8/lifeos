@@ -77,7 +77,7 @@ export function DashboardPage() {
       {header}
       {/* Small cards: four across on a wide screen (health and timetable take two), three on a laptop, two on a tablet. */}
       <div className="grid grid-flow-row-dense grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} className="sm:col-span-2" />
+        <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} timeZone={d.timeZone} className="sm:col-span-2" />
         <StepsWidget date={d.date} steps={d.steps} onChanged={refresh} />
         <WaterWidget date={d.date} water={d.water} />
         <ChecklistWidget date={d.date} items={d.checklist} allNames={d.habitNames} onAdded={refresh} />

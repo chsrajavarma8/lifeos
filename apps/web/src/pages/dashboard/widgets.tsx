@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/queries';
 import { useTodaySaver } from '../../lib/todaySaver';
-import { Button, Dropdown, InfoTip, cx, useToast } from '../../components/ui';
+import { Button, Dropdown, InfoTip, Modal, cx, useToast } from '../../components/ui';
 
 /** A dashboard card: 12px padding, a 16px title, and the same height as the others in its row. */
 export function Widget({ to, title, icon, tone, className, info, children, aside }: {
@@ -245,6 +245,23 @@ export interface DashFood {
   totals: { calories: number; proteinG: number } | null; calorieTarget: number | null;
 }
 
+/** Every food item today, one row each: time, name, kcal (estimated). */
+function FoodItemRows({ food, timeZone, className }: { food: DashFood; timeZone: string; className?: string }) {
+  const rows = food.slots.flatMap((s) => s.items.map((it) => ({ ...it, slot: s.slot, planned: s.planned, time: s.time })));
+  return (
+    <ul className={cx('space-y-1', className)}>
+      {rows.map((r) => (
+        <li key={r.id} className="flex items-center gap-2 rounded-lg bg-white/55 px-2 py-1 text-xs">
+          <span className="w-10 shrink-0 font-semibold tabular-nums text-ink-muted" title={SLOT_LABEL[r.slot]}>{r.time ? DateTime.fromISO(r.time).setZone(timeZone).toFormat('HH:mm') : '–'}</span>
+          <span className="min-w-0 flex-1 truncate font-medium text-ink" title={`${SLOT_LABEL[r.slot]}: ${r.name}`}>{r.name}</span>
+          {r.planned && <span title="From your meal plan" className="size-1.5 shrink-0 rounded-full bg-productivity-strong"><span className="sr-only">Planned</span></span>}
+          <span className="shrink-0 tabular-nums text-ink-muted">{Math.round(r.calories)} kcal</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function FoodWidget({ food, timeZone, className }: { food: DashFood; timeZone: string; className?: string }) {
   return (
     <Widget to="/nutrition" title="Food today" info="Calories are estimated" icon={<Apple />} tone="bg-highlight-soft text-highlight-strong" className={className}
@@ -256,18 +273,7 @@ export function FoodWidget({ food, timeZone, className }: { food: DashFood; time
         </div>
       ) : (
         <>
-          <ul className="grid flex-1 content-start gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-1">
-            {food.slots.map((s) => (
-              <li key={s.slot} className="min-w-0">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
-                  {s.time && <span className="tabular-nums">{DateTime.fromISO(s.time).setZone(timeZone).toFormat('HH:mm')}</span>}
-                  {SLOT_LABEL[s.slot]}{s.planned && <span className="rounded bg-productivity-soft px-1 text-[11px] text-productivity-strong">Planned</span>}
-                  <span className="ml-auto tabular-nums">{Math.round(s.items.reduce((a, i) => a + i.calories, 0))} kcal</span>
-                </p>
-                <p className="truncate text-ink" title={s.items.map((i) => i.name).join(', ')}>{s.items.map((i) => i.name).join(', ')}</p>
-              </li>
-            ))}
-          </ul>
+          <FoodItemRows food={food} timeZone={timeZone} className="scroll-thin max-h-[180px] overflow-y-auto pr-1" />
           {food.totals && food.calorieTarget && <div className="mt-3"><Meter value={(food.totals.calories / food.calorieTarget) * 100} color="bg-highlight" label="Calories against target" /></div>}
         </>
       )}
@@ -550,8 +556,36 @@ export function TodoWidget({ date, tasks, setTasks, onChanged }: { date: string;
 
 export interface DashHealth { weightKg: number | null; weighedAt: string | null; bmi: number | null; weekWaterMl: Array<{ date: string; ml: number | null }> }
 
-export function HealthWidget({ date, water, steps, checklist, food, health, className }: {
-  date: string; water: DashWater; steps: DashSteps; checklist: DashCheck[]; food: DashFood; health: DashHealth; className?: string;
+/** Label / value pairs for the detail cards. */
+function Facts({ rows }: { rows: Array<[string, string]> }) {
+  return (
+    <dl className="grid grid-cols-2 gap-2">
+      {rows.map(([k, v]) => <div key={k} className="rounded-xl bg-white/70 px-3 py-2"><dt className="text-xs text-ink-muted">{k}</dt><dd className="font-semibold tabular-nums text-ink">{v}</dd></div>)}
+    </dl>
+  );
+}
+
+/** One horizontal bar per day, the value written beside it; empty days say "No data". */
+function DayBars({ title, rows, color, target }: { title: string; rows: Array<{ label: string; value: number | null; text: (v: number) => string }>; color: string; target: number | null }) {
+  const max = Math.max(1, target ?? 0, ...rows.map((r) => r.value ?? 0));
+  return (
+    <div className="mt-4">
+      <h3 className="mb-1.5 text-sm font-semibold text-ink">{title}</h3>
+      <ul className="space-y-1">
+        {rows.map((r) => (
+          <li key={r.label} className="flex items-center gap-2 text-xs">
+            <span className="w-14 shrink-0 text-ink-muted">{r.label}</span>
+            <span aria-hidden className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/70"><span className={cx('block h-full origin-left rounded-full', color)} style={{ transform: `scaleX(${r.value ? r.value / max : 0})` }} /></span>
+            <span className="w-20 shrink-0 text-right tabular-nums text-ink">{r.value === null ? 'No data' : r.text(r.value)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function HealthWidget({ date, water, steps, checklist, food, health, timeZone, className }: {
+  date: string; water: DashWater; steps: DashSteps; checklist: DashCheck[]; food: DashFood; health: DashHealth; timeZone: string; className?: string;
 }) {
   const saver = useTodaySaver();
   const ml = saver.water(date, water.consumedMl);
@@ -585,17 +619,60 @@ export function HealthWidget({ date, water, steps, checklist, food, health, clas
     },
   ];
   const met = rings.filter((r) => r.pct !== null && r.pct >= 100 && r.label !== 'Food').length;
+  const [open, setOpen] = useState<string | null>(null);
+  const day = (d: string) => (d === date ? 'Today' : DateTime.fromISO(d).toFormat('ccc d'));
+  const detail = (label: string): ReactNode => {
+    if (label === 'Water') return (
+      <>
+        <Facts rows={[['Today', noWater ? 'No data yet' : litres(ml)], ['Daily goal', water.targetMl ? litres(water.targetMl) : 'Not set'], ['Glasses', noWater ? '–' : `${Math.round((ml / water.glassMl) * 10) / 10} of ${water.glassMl} ml`], ['Left to drink', water.targetMl && !noWater ? litres(Math.max(0, water.targetMl - ml)) : '–']]} />
+        <DayBars title="Last 7 days" color="bg-[#3b82f6]" target={water.targetMl} rows={health.weekWaterMl.map((d) => ({ label: day(d.date), value: d.date === date && !noWater ? ml : d.ml, text: (v) => litres(v) }))} />
+      </>
+    );
+    if (label === 'Steps') return (
+      <>
+        <Facts rows={[['Today', steps.today === null ? 'No data yet' : `${steps.today.toLocaleString('en-IN')} steps`], ['Daily goal', steps.target ? steps.target.toLocaleString('en-IN') : 'Not set'], ['Distance', steps.km === null ? '–' : `${steps.km} km`], ['Active energy', steps.kcal === null ? '–' : `${Math.round(steps.kcal)} kcal`], ['Active minutes', steps.activeMinutes === null ? '–' : `${steps.activeMinutes} min`]]} />
+        <DayBars title="Last 7 days" color="bg-[#6366f1]" target={steps.target} rows={steps.week.map((d) => ({ label: day(d.date), value: d.steps, text: (v) => v.toLocaleString('en-IN') }))} />
+      </>
+    );
+    if (label === 'Activities') {
+      const shown = checklist.map((h) => ({ ...h, done: saver.habit(date, h.id, { done: h.done }).done }));
+      if (!shown.length) return <p className="text-sm text-ink-muted">No activities scheduled today. Add them on the Activities card.</p>;
+      return (
+        <>
+          <Facts rows={[['Done', `${doneCount} of ${shown.length}`], ['Left', String(shown.length - doneCount)]]} />
+          <ul className="mt-3 grid gap-1 sm:grid-cols-2">
+            {shown.map((h) => (
+              <li key={h.id} className={cx('flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm', h.done ? 'bg-health-soft/80 text-ink-muted line-through decoration-ink/30' : 'bg-white/70 text-ink')}>
+                <span aria-hidden className={cx('grid size-4 shrink-0 place-items-center rounded border-2', h.done ? 'border-health-strong bg-health-strong text-white' : 'border-ink-faint')}>{h.done && <Check className="size-3" strokeWidth={3} />}</span>
+                <span className="min-w-0 truncate">{h.name}</span><span className="sr-only">{h.done ? ' (done)' : ' (not done)'}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      );
+    }
+    return (
+      <>
+        <Facts rows={[['Eaten', kcal === null ? 'No data yet' : `${Math.round(kcal)} kcal`], ['Daily target', food.calorieTarget ? `${food.calorieTarget} kcal` : 'Not set'], ['Protein', food.totals ? `${Math.round(food.totals.proteinG)} g` : '–']]} />
+        {food.slots.length > 0 && <FoodItemRows food={food} timeZone={timeZone} className="mt-3" />}
+        <p className="mt-2 text-xs text-ink-muted">Calories are estimates.</p>
+      </>
+    );
+  };
   return (
     <Widget to="/health" title="Health tracker" icon={<HeartPulse />} tone="bg-[#fce7f3] text-[#be185d]" className={className}
       aside={<span className="text-xs tabular-nums text-ink-muted">{met} of 3 goals met</span>}>
       <ul className="grid flex-1 grid-cols-2 content-center gap-3 sm:grid-cols-4">
         {rings.map((r) => (
-          <li key={r.label} className="flex flex-col items-center text-center">
-            <Ring pct={r.pct} color={r.color} label={`${r.label}: ${r.sub}`}>
-              <span className="text-sm font-extrabold tabular-nums text-ink">{r.centre}</span>
-            </Ring>
-            <span className="mt-1 text-xs font-semibold text-ink">{r.label}</span>
-            <span className="text-[11px] tabular-nums text-ink-muted">{r.sub}</span>
+          <li key={r.label}>
+            <button type="button" onClick={() => setOpen(r.label)} aria-haspopup="dialog" aria-label={`${r.label} details: ${r.sub}`}
+              className="flex w-full flex-col items-center rounded-xl py-1 text-center transition-[background-color,transform] hover:bg-white/50 active:scale-95">
+              <Ring pct={r.pct} color={r.color} label={`${r.label}: ${r.sub}`}>
+                <span className="text-sm font-extrabold tabular-nums text-ink">{r.centre}</span>
+              </Ring>
+              <span className="mt-1 text-xs font-semibold text-ink">{r.label}</span>
+              <span className="text-[11px] tabular-nums text-ink-muted">{r.sub}</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -604,6 +681,9 @@ export function HealthWidget({ date, water, steps, checklist, food, health, clas
         {health.bmi !== null && <span>BMI <b className="text-ink">{health.bmi}</b></span>}
         <span>Calories are estimates</span>
       </p>
+      <Modal open={open !== null} onClose={() => setOpen(null)} title={open ?? ''} description={DateTime.fromISO(date).toFormat('cccc d LLLL')}>
+        {open && detail(open)}
+      </Modal>
     </Widget>
   );
 }
