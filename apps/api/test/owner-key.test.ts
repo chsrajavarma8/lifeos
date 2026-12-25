@@ -66,3 +66,13 @@ describe('serverless database pool', () => {
     expect(databaseUrl('postgresql://u:p@h/db', false)).toBe('postgresql://u:p@h/db');
   });
 });
+
+describe('csrf cookie', () => {
+  it('a first visit gets exactly one security token, and it matches the one returned', async () => {
+    const app2 = createApp({ registerLimit: 1000 });
+    const r = await request(app2).get('/api/auth/csrf').expect(200);
+    const set = ([] as string[]).concat(r.headers['set-cookie'] ?? []).filter((c) => c.includes('lifeos_csrf='));
+    expect(set).toHaveLength(1);
+    expect(set[0]).toContain(`=${r.body.token};`);
+  });
+});

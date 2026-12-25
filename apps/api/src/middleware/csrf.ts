@@ -8,7 +8,11 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 export function ensureCsrfCookie(req: Request, res: Response): string {
   const existing: unknown = req.cookies?.[CSRF_COOKIE];
   if (typeof existing === 'string' && existing.length >= 20) return existing;
+  // One token per response: a second call (middleware, then the /auth/csrf route) reuses the first.
+  const already = res.locals.csrfToken as string | undefined;
+  if (already) return already;
   const token = randomToken(24);
+  res.locals.csrfToken = token;
   res.cookie(CSRF_COOKIE, token, csrfCookieOptions());
   return token;
 }

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { env, isProd } from '../env';
 import { safeEqual, sha256 } from '../lib/crypto';

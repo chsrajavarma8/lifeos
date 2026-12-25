@@ -1,7 +1,8 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // index: laptop / Docker server. vercel: the Vercel function (default-exports the app, no listen()).
+  entry: ['src/index.ts', 'src/vercel.ts'],
   format: ['esm'],
   platform: 'node',
   target: 'node22',
