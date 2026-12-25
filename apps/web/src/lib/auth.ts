@@ -11,7 +11,8 @@ export function useMe() {
       try {
         return await api.get<MeResponse>('/api/auth/me');
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401) return null;
+        // 'private': a hosted private-link site opened without the link; shown as its own screen.
+        if (e instanceof ApiError && e.status === 401 && e.code !== 'private') return null;
         throw e;
       }
     },

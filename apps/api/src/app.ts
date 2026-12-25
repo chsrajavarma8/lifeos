@@ -9,6 +9,7 @@ import { logger } from './lib/logger';
 import { prisma } from './lib/prisma';
 import { loadSession } from './middleware/auth';
 import { localOnly } from './middleware/localOnly';
+import { accessRouter, ownerKeyGate } from './middleware/ownerKey';
 import { csrfProtection } from './middleware/csrf';
 import { apiLimiter } from './middleware/rateLimit';
 import { errorHandler, notFoundHandler } from './middleware/error';
@@ -30,6 +31,8 @@ import { requireAuth } from './middleware/auth';
 
 export interface AppOptions {
   singleUser?: boolean;
+  /** Private-link key; defaults to OWNER_KEY. With singleUser, used instead of the local-only check. */
+  ownerKey?: string;
   loginLimit?: number;
   registerLimit?: number;
   apiLimit?: number;
@@ -39,7 +42,9 @@ export function createApp(opts: AppOptions = {}) {
   const singleUser = opts.singleUser ?? env.SINGLE_USER_MODE;
   const app = express();
   app.disable('x-powered-by');
-  if (singleUser) app.use(localOnly);
+  const ownerKey = opts.ownerKey ?? env.OWNER_KEY;
+  // Laptop: only this computer may connect. Hosted: the private-link cookie is required instead.
+  if (singleUser && !ownerKey) app.use(localOnly);
   if (env.TRUST_PROXY) app.set('trust proxy', 1);
 
   app.use(
@@ -94,8 +99,10 @@ export function createApp(opts: AppOptions = {}) {
 
   const api = express.Router();
   api.use(apiLimiter(opts.apiLimit ?? 600));
+  if (singleUser && ownerKey) api.use(ownerKeyGate(ownerKey));
   api.use(loadSession(singleUser));
   api.use(csrfProtection);
+  if (singleUser && ownerKey) api.use('/access', accessRouter(ownerKey));
   api.use('/auth', authRouter({ singleUser, loginLimit: opts.loginLimit ?? 20, registerLimit: opts.registerLimit ?? 10 }));
   api.use(requireAuth);
   api.use('/settings', settingsRouter());

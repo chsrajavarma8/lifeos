@@ -39,6 +39,8 @@ const schema = z.object({
   OLLAMA_URL: z.url().default('http://127.0.0.1:11434').refine((u) => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/.test(u), 'Must be a loopback address'),
   OLLAMA_MODEL: z.string().trim().min(1).optional().or(z.literal('').transform(() => undefined)),
   /** Port for the optional iPhone Shortcut receiver (off when unset). It only accepts POST /device/health with a device token. */
+  /** Private-link key for a hosted single-user site (Vercel). With SINGLE_USER_MODE, replaces the local-only check. */
+  OWNER_KEY: z.string().trim().min(32, 'Use at least 32 random characters').optional().or(z.literal('').transform(() => undefined)),
   DEVICE_SYNC_PORT: z.coerce.number().int().min(1024).max(65535).optional().or(z.literal('').transform(() => undefined)),
   GEMINI_API_KEY: z.string().trim().min(1).optional().or(z.literal('').transform(() => undefined)),
   GOOGLE_CLIENT_ID: z.string().trim().min(1).optional().or(z.literal('').transform(() => undefined)),

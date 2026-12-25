@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ComponentType, type ReactNode } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { useMe } from './lib/auth';
+import { ApiError } from './lib/api';
 import { en } from './i18n/en';
 import { AppShell } from './components/layout/AppShell';
 import { ErrorState, Loading } from './components/ui';
@@ -21,6 +22,18 @@ const NutritionPage = named(() => import('./pages/NutritionPage'), 'NutritionPag
 const MindPage = named(() => import('./pages/MindPage'), 'MindPage');
 const page = (el: ReactNode) => <Suspense fallback={<Loading />}>{el}</Suspense>;
 
+/** Shown to anyone who opens a private-link site without the link. Says nothing about what's inside. */
+function PrivateSite() {
+  return (
+    <main className="grid min-h-screen place-items-center px-4">
+      <div className="glass-strong max-w-sm !rounded-[1.75rem] p-8 text-center">
+        <h1 className="text-2xl font-extrabold text-ink">This is a private site</h1>
+        <p className="mt-2 text-sm text-ink-muted">If it's yours, open it with your private link once on this browser.</p>
+      </div>
+    </main>
+  );
+}
+
 function RequireAuth() {
   const me = useMe();
   const location = useLocation();
@@ -31,6 +44,7 @@ function RequireAuth() {
       </div>
     );
   }
+  if (me.isError && me.error instanceof ApiError && me.error.code === 'private') return <PrivateSite />;
   if (me.isError) {
     return (
       <div className="mx-auto mt-24 max-w-sm px-4">
