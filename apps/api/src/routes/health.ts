@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import {
-  MET, activitySchema, addDays, bmi, bodyMetricSchema, csvImportSchema, dbDateToLocalDate, durationAcrossMidnight, estimateCalories,
-  isLocalDate, localDateOf, localDateSchema, localDateToDbDate, parseCsvObjects, sleepCreateSchema, sleepStats, stepsSchema, toCsv,
+  MET, activitySchema, addDays, bmi, bodyMetricSchema, dbDateToLocalDate, durationAcrossMidnight, estimateCalories,
+  localDateOf, localDateSchema, localDateToDbDate, sleepCreateSchema, sleepStats, stepsSchema,
   waterCreateSchema, waterSummary, wellnessSchema, zonedDateTime,
 } from '@lifeos/shared';
 import { prisma } from '../lib/prisma';
@@ -119,34 +119,6 @@ export function healthRouter() {
     res.status(204).end();
   }));
 
-  /** CSV import of daily steps: columns date, steps, optional activeMinutes. Dry run first shows a preview. */
-  r.post('/steps/import', handler(async (req, res) => {
-    const ctx = await userContext(userIdOf(req));
-    const { csv, dryRun } = parse(csvImportSchema, req.body);
-    const rows = parseCsvObjects(csv);
-    if (!rows.length) throw badRequest('The file has no rows. The first line must be a header: date,steps,activeMinutes');
-    const valid: Array<{ date: string; steps: number; activeMinutes: number | null }> = [];
-    const errors: Array<{ line: number; message: string }> = [];
-    rows.forEach((row, i) => {
-      const date = row.date ?? '';
-      const steps = Number(row.steps);
-      const active = row.activeminutes ? Number(row.activeminutes) : null;
-      if (!isLocalDate(date)) errors.push({ line: i + 2, message: `“${date}” is not a date (use YYYY-MM-DD)` });
-      else if (!Number.isInteger(steps) || steps < 0 || steps > 150000) errors.push({ line: i + 2, message: `“${row.steps}” is not a valid step count` });
-      else if (date > ctx.today) errors.push({ line: i + 2, message: `${date} is in the future` });
-      else valid.push({ date, steps, activeMinutes: active !== null && Number.isFinite(active) ? Math.round(active) : null });
-    });
-    if (!dryRun) {
-      if (errors.length) throw badRequest('Fix the rows with errors before importing', { errors });
-      await prisma.$transaction(valid.map((v) => prisma.dailySteps.upsert({
-        where: { userId_date_source: { userId: ctx.userId, date: dbd(v.date), source: 'import' } },
-        update: { steps: v.steps, activeMinutes: v.activeMinutes },
-        create: { userId: ctx.userId, date: dbd(v.date), steps: v.steps, activeMinutes: v.activeMinutes, source: 'import' },
-      })));
-    }
-    res.json({ dryRun, total: rows.length, valid: valid.length, errors, preview: valid.slice(0, 10) });
-  }));
-
   // ── Activity sessions (walks etc.) ──
   r.use('/activities', crudRouter({
     model: 'activitySession', create: activitySchema, update: activitySchema.partial(), rangeField: 'date', orderBy: [{ date: 'desc' }, { startedAt: 'desc' }],
@@ -186,17 +158,6 @@ export function healthRouter() {
         bmiHiddenReason: profile?.age == null ? 'Add your age to see BMI' : profile.age < 18 ? 'BMI is not shown under 18' : !weightKg || !heightCm ? 'Log weight and height to see BMI' : null,
       },
     });
-  }));
-
-  r.get('/export.csv', handler(async (req, res) => {
-    const ctx = await userContext(userIdOf(req));
-    const q = parse(rangeQ, req.query);
-    checkRange(q.from, q.to, 3700);
-    const days = await healthSeries(ctx.userId, q.from, q.to);
-    const headers = ['date', 'waterMl', 'sleepMin', 'sleepQuality', 'steps', 'activeMinutes', 'walkKm', 'weightKg', 'restingHr', 'systolic', 'diastolic', 'energy', 'mood', 'workouts'];
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="lifeos-health-${q.from}-to-${q.to}.csv"`);
-    res.send(toCsv(headers, days.filter((d) => headers.slice(1).some((h) => d[h as keyof typeof d] !== null && h !== 'workouts') || d.workouts) as unknown as Array<Record<string, unknown>>));
   }));
 
   return r;

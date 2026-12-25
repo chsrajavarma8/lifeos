@@ -189,3 +189,8 @@ html.motion-off .reveal { opacity: 1; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .reveal { opacity: 1; }
 }
+
+/* Dropdown menus: fade and a slight slide, transform and opacity only. */
+.dropdown-menu { transition: opacity 160ms ease-out, transform 160ms ease-out; will-change: opacity, transform; }
+/* Water card: the fill rises with a transform only, so rapid taps stay smooth. */
+.water-fill { transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1); will-change: transform; }

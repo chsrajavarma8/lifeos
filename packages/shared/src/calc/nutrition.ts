@@ -60,19 +60,4 @@ export function suggestSwaps(food: SwapCandidate, pool: SwapCandidate[], diet: s
     .slice(0, limit);
 }
 
-/** Combine planned items into a grocery list: one line per food with its total servings. */
-export function groceryList(items: Array<{ name: string; servings: number; servingDesc?: string | null }>) {
-  const m = new Map<string, { name: string; servings: number; servingDesc: string | null }>();
-  for (const it of items) {
-    const k = it.name.trim().toLowerCase();
-    const cur = m.get(k) ?? { name: it.name.trim(), servings: 0, servingDesc: it.servingDesc ?? null };
-    cur.servings += it.servings;
-    m.set(k, cur);
-  }
-  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name)).map((g) => ({
-    name: g.name,
-    quantity: `${r1(g.servings)} × ${g.servingDesc ?? 'serving'}`,
-  }));
-}
-
 export const NUTRITION_ESTIMATE_NOTE = 'Nutrition values are estimates based on typical home recipes and published food tables. Actual values vary with recipe and portion size.';

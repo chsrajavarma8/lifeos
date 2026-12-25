@@ -27,8 +27,10 @@ import { dashboardRouter } from './routes/dashboard';
 import { googleRouter, integrationsRouter } from './routes/integrations';
 import { aiRouter, notesRouter } from './routes/ai';
 import { deviceRouter } from './routes/device';
+import { todayRouter } from './routes/today';
+import { clearUserCache } from './lib/memoryCache';
 import { deviceSyncRouter } from './services/deviceSync';
-import { requireAuth } from './middleware/auth';
+import { requireAuth, userIdOf } from './middleware/auth';
 
 export interface AppOptions {
   singleUser?: boolean;
@@ -110,6 +112,12 @@ export function createApp(opts: AppOptions = {}) {
   if (singleUser && ownerKey) api.use('/access', accessRouter(ownerKey));
   api.use('/auth', authRouter({ singleUser, loginLimit: opts.loginLimit ?? 20, registerLimit: opts.registerLimit ?? 10 }));
   api.use(requireAuth);
+  // Any successful change clears that user's cached dashboard (and nobody else's).
+  api.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') res.on('finish', () => { if (res.statusCode < 400) clearUserCache(userIdOf(req)); });
+    next();
+  });
+  api.use('/today', todayRouter());
   api.use('/settings', settingsRouter());
   api.use('/onboarding', onboardingRouter());
   api.use('/tasks', tasksRouter());

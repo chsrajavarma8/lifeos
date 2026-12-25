@@ -1,11 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { DateTime } from 'luxon';
-import { Activity, AlertTriangle, CalendarSync, CheckCircle2, Copy, FileUp, History, Info, KeyRound, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarSync, CheckCircle2, Copy, History, Info, KeyRound, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
 import { api, useApi, useApiMutation } from '../../lib/queries';
-import { ApiError } from '../../lib/api';
 import { Badge, Button, Card, ErrorState, Field, Loading, Modal, useToast } from '../../components/ui';
 
-interface Preview { dryRun: boolean; days: number; records: number; from: string | null; to: string | null; lastDays: Array<{ date: string; steps: number | null; kcal: number | null; km: number | null }>; saved?: number; skipped?: number }
 interface Device {
   id: string; name: string; keyHint: string; status: 'waiting' | 'ok' | 'error'; lastError: string | null;
   lastUsedAt: string | null; lastHealthAt: string | null; lastCalendarAt: string | null; rotatedAt: string | null; createdAt: string;
@@ -18,83 +16,6 @@ interface DeviceInfo {
 }
 interface SyncLog { id: string; deviceName: string; kind: 'HEALTH' | 'CALENDAR'; ok: boolean; message: string; createdAt: string }
 
-function csrf(): string {
-  const m = document.cookie.split('; ').find((c) => c.startsWith('lifeos_csrf=') || c.startsWith('__Host-lifeos_csrf='));
-  return m ? decodeURIComponent(m.split('=').slice(1).join('=')) : '';
-}
-
-/** Streams the file to the server as-is (it may be hundreds of MB). */
-async function uploadExport(file: File, dryRun: boolean, since: string): Promise<Preview> {
-  if (!csrf()) await fetch('/api/auth/csrf', { credentials: 'same-origin' });
-  const qs = new URLSearchParams({ dryRun: String(dryRun), ...(since ? { since } : {}) });
-  const res = await fetch(`/api/device/apple-import?${qs}`, {
-    method: 'POST', credentials: 'same-origin', body: file,
-    headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrf(), Accept: 'application/json' },
-  });
-  const data = (await res.json().catch(() => null)) as (Preview & { error?: { code: string; message: string } }) | null;
-  if (!res.ok) throw new ApiError(res.status, data?.error?.code ?? 'http_error', data?.error?.message ?? `Upload failed (${res.status})`);
-  return data!;
-}
-
-function AppleImportCard() {
-  const toast = useToast();
-  const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [since, setSince] = useState(DateTime.now().minus({ months: 3 }).toISODate()!);
-  const [busy, setBusy] = useState<'preview' | 'import' | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const run = async (dry: boolean) => {
-    if (!file) return;
-    setBusy(dry ? 'preview' : 'import'); setError(null);
-    try {
-      const r = await uploadExport(file, dry, since);
-      setPreview(r);
-      if (!dry) toast(`Imported ${r.saved} ${r.saved === 1 ? 'day' : 'days'} from Apple Health`);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Upload failed'); } finally { setBusy(null); }
-  };
-  return (
-    <Card title="Import a full Apple Health export" icon={<FileUp className="size-5" />} accent="health"
-      info="Steps, active energy, walking distance, exercise minutes and flights climbed, one total per day. If both your iPhone and a watch counted steps, the larger total is used so nothing is counted twice.">
-      <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-ink-muted">
-        <li>On your iPhone open <b className="text-ink">Health</b>, tap your picture (top right), then <b className="text-ink">Export All Health Data</b>.</li>
-        <li>Send <b className="text-ink">export.zip</b> to this laptop (AirDrop to a Mac, iCloud Drive, Google Drive, email or a cable).</li>
-        <li>Choose the file below, check the preview, then import. Repeat whenever you like; days are updated, never duplicated.</li>
-      </ol>
-      <div className="space-y-3">
-        <input ref={input} type="file" accept=".zip,.xml,application/zip,text/xml" className="sr-only" aria-label="Apple Health export file"
-          onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setError(null); }} />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => input.current?.click()}><FileUp aria-hidden className="size-4" />{file ? 'Choose another file' : 'Choose export.zip'}</Button>
-          {file && <span className="text-sm text-ink-muted">{file.name} · {(file.size / 1048576).toFixed(1)} MB</span>}
-        </div>
-        <Field label="Only days from" hint="Older days are skipped. Clear it to import everything.">
-          <input type="date" value={since} onChange={(e) => setSince(e.target.value)} />
-        </Field>
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={!file || busy !== null} onClick={() => void run(true)}>{busy === 'preview' ? 'Reading file…' : 'Preview'}</Button>
-          {preview?.dryRun && preview.days > 0 && <Button variant="secondary" disabled={busy !== null} onClick={() => void run(false)}>{busy === 'import' ? 'Importing…' : `Import ${preview.days} days`}</Button>}
-        </div>
-        {busy && <div aria-hidden className="h-2 overflow-hidden rounded-full bg-white/60"><div className="shimmer h-full" /></div>}
-        {error && <ErrorState message={error} />}
-        {preview && (
-          <div role="status" className="rounded-2xl bg-white/65 p-3 text-sm">
-            <p className="font-semibold text-ink">{preview.dryRun ? `Found ${preview.days} days` : `Imported ${preview.saved} days`} {preview.from && `(${preview.from} to ${preview.to})`} from {preview.records.toLocaleString('en-IN')} records.</p>
-            {preview.lastDays.length > 0 && (
-              <table className="mt-2 w-full text-xs">
-                <caption className="sr-only">Most recent days in the file</caption>
-                <thead><tr className="text-left text-ink-muted"><th scope="col">Day</th><th scope="col" className="text-right">Steps</th><th scope="col" className="text-right">Active kcal</th><th scope="col" className="text-right">km</th></tr></thead>
-                <tbody>{preview.lastDays.map((d) => (
-                  <tr key={d.date} className="border-t border-white/70"><td className="py-0.5">{d.date}</td><td className="text-right tabular-nums">{d.steps?.toLocaleString('en-IN') ?? '–'}</td><td className="text-right tabular-nums">{d.kcal === null ? '–' : Math.round(d.kcal)}</td><td className="text-right tabular-nums">{d.km?.toFixed(1) ?? '–'}</td></tr>
-                ))}</tbody>
-              </table>
-            )}
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
 
 function CopyLine({ text, label }: { text: string; label: string }) {
   const toast = useToast();
@@ -324,11 +245,10 @@ export function HealthDataSection() {
         <HealthSyncCard />
         <CalendarSyncCard />
         <SyncHistoryCard />
-        <AppleImportCard />
         <Card title="Why not Google Fit or Google Health?" icon={<Info className="size-5" />}>
           <p className="text-sm text-ink-muted">
             Google stopped accepting new developers for the Google Fit APIs in May 2024, so LIFEOS can't read Fit data.
-            Your iPhone already records steps and active energy in Apple Health, so the Shortcut and the export import read from there. You can still type steps by hand on the Health page.
+            Your iPhone already records steps and active energy in Apple Health, so the Shortcut reads from there. You can still type steps by hand on the Health page.
           </p>
         </Card>
       </div>

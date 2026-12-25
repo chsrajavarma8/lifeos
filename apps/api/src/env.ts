@@ -34,8 +34,6 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /** Directory of the built web app to serve in production (optional). */
   WEB_DIST_DIR: z.string().optional(),
-  /** Optional: USDA FoodData Central key (https://fdc.nal.usda.gov/api-key-signup). Server-only. */
-  USDA_FDC_API_KEY: z.string().trim().min(1).optional().or(z.literal('').transform(() => undefined)),
   /** Optional fallbacks; the same values can be entered in Settings → Integrations instead. */
   /** Local Ollama server. Only loopback addresses are accepted, so the local model never leaves this computer. */
   OLLAMA_URL: z.url().default('http://127.0.0.1:11434').refine((u) => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/.test(u), 'Must be a loopback address'),

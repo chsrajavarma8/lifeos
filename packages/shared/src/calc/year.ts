@@ -1,36 +1,10 @@
 import { DateTime } from 'luxon';
-import { daysBetween, type LocalDate } from '../dates';
-
-export const PLAN_YEAR = 2027;
-
-export type YearProgress =
-  | { phase: 'before'; daysUntilStart: number }
-  | { phase: 'during'; dayOfYear: number; daysInYear: number; daysRemaining: number; percent: number }
-  | { phase: 'after' };
+import type { LocalDate } from '../dates';
 
 export function daysInYear(year: number): number {
   return DateTime.local(year).daysInYear;
 }
 
-/** Progress through a year based on the real local date. */
-export function yearProgress(today: LocalDate, year: number = PLAN_YEAR): YearProgress {
-  const start = `${year}-01-01`;
-  const end = `${year}-12-31`;
-  if (today < start) return { phase: 'before', daysUntilStart: daysBetween(today, start) };
-  if (today > end) return { phase: 'after' };
-  const total = daysInYear(year);
-  const dayOfYear = daysBetween(start, today) + 1;
-  return {
-    phase: 'during',
-    dayOfYear,
-    daysInYear: total,
-    daysRemaining: total - dayOfYear,
-    percent: (dayOfYear / total) * 100,
-  };
-}
-
-export const YEAR_PROGRESS_FORMULA =
-  'Day of the year ÷ days in the year, using today’s date in your time zone.';
 
 export interface MonthGrid {
   month: number; // 1-12

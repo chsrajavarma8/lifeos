@@ -15,7 +15,7 @@ export function Tabs<K extends string>({ items, value, onChange, label }: { item
     refs.current[next]?.focus();
   }
   return (
-    <div role="tablist" aria-label={label} className="glass no-print mb-6 flex gap-1 overflow-x-auto !rounded-2xl p-1">
+    <div role="tablist" aria-label={label} className="glass no-print mb-3 flex gap-1 overflow-x-auto !rounded-2xl p-1">
       {items.map((t, i) => (
         <button
           key={t.key}
@@ -28,7 +28,7 @@ export function Tabs<K extends string>({ items, value, onChange, label }: { item
           onClick={() => onChange(t.key)}
           onKeyDown={(e) => onKey(e, i)}
           className={cx(
-            'whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors',
+            'min-h-10 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors',
             value === t.key ? 'bg-white text-ink shadow-[0_2px_8px_-2px_rgb(64_52_170/0.25)]' : 'text-ink-muted hover:bg-white/55 hover:text-ink',
           )}
         >

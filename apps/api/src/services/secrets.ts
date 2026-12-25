@@ -14,8 +14,8 @@ export interface Resolved { secret: string | null; source: SecretSource; hint: s
 const envValue = (p: IntegrationProvider): string | null => {
   switch (p) {
     case 'GEMINI': return env.GEMINI_API_KEY ?? null;
-    case 'USDA_FDC': return env.USDA_FDC_API_KEY ?? null;
     case 'GOOGLE_OAUTH': return env.GOOGLE_CLIENT_SECRET ?? null;
+    default: return null; // USDA_FDC: removed with USDA food import
   }
 };
 const envConfig = (p: IntegrationProvider): Record<string, unknown> =>

@@ -11,10 +11,9 @@ import { decryptSecret, encryptSecret, randomToken, safeEqual } from '../lib/cry
 import { isProd } from '../env';
 import { deleteSecret, resolveSecret, saveSecret } from '../services/secrets';
 import { DEFAULT_GEMINI_MODEL, testGeminiKey } from '../services/gemini';
-import { fdcSearch, FdcError } from '../services/fdc';
 import { GoogleError, authUrl, completeConnect, disconnect, oauthClient, redirectUri, syncAll } from '../services/google';
 
-const PROVIDERS: Record<string, IntegrationProvider> = { gemini: 'GEMINI', usda: 'USDA_FDC', google: 'GOOGLE_OAUTH' };
+const PROVIDERS: Record<string, IntegrationProvider> = { gemini: 'GEMINI', google: 'GOOGLE_OAUTH' };
 const secretStr = z.string().trim().min(8, 'This looks too short').max(512);
 
 async function statusOf(userId: string, provider: IntegrationProvider) {
@@ -36,10 +35,9 @@ export function integrationsRouter() {
 
   r.get('/', handler(async (req, res) => {
     const userId = userIdOf(req);
-    const [gemini, usda, google] = await Promise.all([statusOf(userId, 'GEMINI'), statusOf(userId, 'USDA_FDC'), statusOf(userId, 'GOOGLE_OAUTH')]);
+    const [gemini, google] = await Promise.all([statusOf(userId, 'GEMINI'), statusOf(userId, 'GOOGLE_OAUTH')]);
     res.json({
       gemini: { ...gemini, model: typeof gemini.config.model === 'string' ? gemini.config.model : DEFAULT_GEMINI_MODEL, config: undefined },
-      usda: { ...usda, config: undefined },
       google: { configured: google.configured && typeof google.config.clientId === 'string', source: google.source, hint: google.hint, clientId: google.config.clientId ?? null, redirectUri: redirectUri() },
     });
   }));
@@ -54,18 +52,6 @@ export function integrationsRouter() {
     const g = await resolveSecret(userIdOf(req), 'GEMINI');
     if (!g.secret) throw badRequest('Add a Gemini API key first.');
     res.json(await testGeminiKey(g.secret));
-  }));
-
-  r.put('/usda', handler(async (req, res) => {
-    const b = parse(z.object({ apiKey: secretStr }), req.body);
-    await saveSecret(userIdOf(req), 'USDA_FDC', b.apiKey, {});
-    res.json(await statusOf(userIdOf(req), 'USDA_FDC'));
-  }));
-  r.post('/usda/test', handler(async (req, res) => {
-    const k = await resolveSecret(userIdOf(req), 'USDA_FDC');
-    if (!k.secret) throw badRequest('Add a USDA API key first.');
-    try { await fdcSearch(k.secret, 'rice'); res.json({ ok: true, message: 'USDA FoodData Central accepted the key.' }); }
-    catch (e) { if (e instanceof FdcError) { res.json({ ok: false, message: e.message }); return; } throw e; }
   }));
 
   r.put('/google', handler(async (req, res) => {

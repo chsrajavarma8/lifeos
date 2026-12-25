@@ -3,7 +3,8 @@ import { prisma } from '../lib/prisma';
 /**
  * Weather from Open-Meteo (free for non-commercial use, no key; data CC BY 4.0, so the UI links to open-meteo.com).
  * The city is looked up once with the geocoding API and its coordinates are saved in Preferences.
- * Forecasts are cached for 15 minutes so the dashboard never hammers the API.
+ * One forecast per location is fetched at most every 4 hours and shared by every page and user (identical
+ * requests at the same moment share one call). If a refresh fails, the last forecast is shown, marked stale.
  */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 export const GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -20,17 +21,25 @@ export const WMO: Record<number, string> = {
 
 export class WeatherError extends Error {}
 
-let fetcher: typeof fetch = (...a) => fetch(...a);
-export function setWeatherFetch(f: typeof fetch | null) { fetcher = f ?? ((...a) => fetch(...a)); cache.clear(); }
+// Tests never reach the real service; they pass a mock with setWeatherFetch.
+const realFetch: typeof fetch = process.env.VITEST ? async () => { throw new Error('No network in tests'); } : (...a) => fetch(...a);
+let fetcher: typeof fetch = realFetch;
+export function setWeatherFetch(f: typeof fetch | null) { fetcher = f ?? realFetch; cache.clear(); weatherStats.calls = 0; }
+/** Forecast requests actually sent (tests read this). */
+export const weatherStats = { calls: 0 };
 
 export interface Weather {
   city: string; timeZone: string;
   current: { temperature: number; feelsLike: number; humidity: number; windKmh: number; code: number; text: string; isDay: boolean; time: string };
   days: Array<{ date: string; max: number; min: number; code: number; text: string; rainChance: number | null; sunrise: string; sunset: string }>;
+  /** When this forecast was fetched; `stale` when a refresh failed and this is the last good one. */
+  fetchedAt: string;
+  stale?: boolean;
 }
 
 const cache = new Map<string, { at: number; data: Weather }>();
-const TTL = 15 * 60 * 1000;
+export const WEATHER_TTL_MS = 4 * 60 * 60 * 1000;
+const pending = new Map<string, Promise<Weather>>();
 
 async function getJson<T>(url: string): Promise<T> {
   let res: Response;
@@ -56,9 +65,27 @@ export async function weatherFor(userId: string): Promise<Weather> {
     lat = g.lat; lon = g.lon;
     await prisma.preferences.upsert({ where: { userId }, create: { userId, weatherLat: lat, weatherLon: lon }, update: { weatherLat: lat, weatherLon: lon } });
   }
-  const key = `${lat},${lon}`;
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL) return { ...hit.data, city };
+  if (hit && Date.now() - hit.at < WEATHER_TTL_MS) return { ...hit.data, city };
+  let p = pending.get(key);
+  if (!p) {
+    p = fetchForecast(lat, lon, city).finally(() => pending.delete(key));
+    pending.set(key, p);
+  }
+  try {
+    const data = await p;
+    cache.set(key, { at: Date.now(), data });
+    return { ...data, city };
+  } catch (e) {
+    // Refresh failed: keep showing the last forecast we have, marked as stale.
+    if (hit) return { ...hit.data, city, stale: true };
+    throw e;
+  }
+}
+
+async function fetchForecast(lat: number, lon: number, city: string): Promise<Weather> {
+  weatherStats.calls++;
   const q = new URLSearchParams({
     latitude: String(lat), longitude: String(lon), timezone: 'auto', forecast_days: '5',
     current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day',
@@ -70,14 +97,12 @@ export async function weatherFor(userId: string): Promise<Weather> {
     daily: { time: string[]; temperature_2m_max: number[]; temperature_2m_min: number[]; weather_code: number[]; precipitation_probability_max?: Array<number | null>; sunrise: string[]; sunset: string[] };
   }>(`${FORECAST_URL}?${q}`);
   const c = j.current;
-  const data: Weather = {
-    city, timeZone: j.timezone,
+  return {
+    city, timeZone: j.timezone, fetchedAt: new Date().toISOString(),
     current: { temperature: Math.round(c.temperature_2m), feelsLike: Math.round(c.apparent_temperature), humidity: Math.round(c.relative_humidity_2m), windKmh: Math.round(c.wind_speed_10m), code: c.weather_code, text: WMO[c.weather_code] ?? 'Unknown', isDay: c.is_day === 1, time: c.time },
     days: j.daily.time.map((date, i) => ({
       date, max: Math.round(j.daily.temperature_2m_max[i]!), min: Math.round(j.daily.temperature_2m_min[i]!), code: j.daily.weather_code[i]!, text: WMO[j.daily.weather_code[i]!] ?? 'Unknown',
       rainChance: j.daily.precipitation_probability_max?.[i] ?? null, sunrise: j.daily.sunrise[i]!, sunset: j.daily.sunset[i]!,
     })),
   };
-  cache.set(key, { at: Date.now(), data });
-  return data;
 }

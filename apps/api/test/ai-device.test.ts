@@ -108,7 +108,7 @@ describe('AI routing: Gemini for health and food, Ollama for the rest', () => {
     expect(s).toMatchObject({ provider: 'ollama', suggestions: [{ title: 'Plan tomorrow tonight' }] });
   });
 
-  it('food plan: Gemini plans timed meals from settings; approved meals land on the calendar; crash diets refused', async () => {
+  it('food plan: Gemini plans timed meals from settings; approved meals land in the Food diary, not the calendar; crash diets refused', async () => {
     const c = await signedInUser(app);
     await c.patch('/api/settings/preferences', { diet: 'vegetarian', foodRestrictions: ['peanuts'], wakeTime: '06:00', sleepTime: '22:30', calorieTarget: 2000 }).expect(200);
     await c.post('/api/calendar/events', { title: 'Secret meeting', date: today(), startTime: '12:00', endTime: '13:00', category: 'WORK' }).expect(201);
@@ -128,17 +128,26 @@ describe('AI routing: Gemini for health and food, Ollama for the rest', () => {
     expect(sent).toContain('peanuts');
     expect(sent).toContain('12:00-13:00');
     expect(sent).not.toContain('Secret meeting');
-    // Nothing on the calendar until approved.
-    expect((await c.get(`/api/calendar/events?from=${today()}&to=${today()}`)).body).toHaveLength(1);
+    // Nothing saved until approved.
+    expect((await c.get(`/api/nutrition/day?date=${today()}`)).body.totals).toBeNull();
     await c.post('/api/ai/food-plan/approve', { date: today(), meals: r.meals }).expect(201);
-    await c.post('/api/ai/food-plan/approve', { date: today(), meals: r.meals }).expect(201);
-    const ev = (await c.get(`/api/calendar/events?from=${today()}&to=${today()}`)).body as Array<{ title: string; category: string; description: string }>;
-    expect(ev.map((e) => e.title)).toEqual(expect.arrayContaining(['Breakfast · Poha and curd', 'Lunch · Rice, sambar', 'Dinner · Dal and roti', 'Secret meeting']));
-    expect(ev).toHaveLength(4);
-    expect(ev.find((e) => e.title.startsWith('Dinner'))).toMatchObject({ category: 'HEALTH', description: expect.stringContaining('estimated') });
+    await c.post('/api/ai/food-plan/approve', { date: today(), meals: r.meals }).expect(201); // replaces, no doubles
+    const day = (await c.get(`/api/nutrition/day?date=${today()}`)).body as { totals: { calories: number }; slots: Array<{ slot: string; items: Array<{ name: string; planned: boolean }> }> };
+    expect(day.totals.calories).toBe(1700);
+    expect(day.slots.find((s) => s.slot === 'BREAKFAST')!.items.map((i) => i.name)).toEqual(['Poha (1 plate)', 'Curd (1 plate)']);
+    expect(day.slots.flatMap((s) => s.items).every((i) => i.planned)).toBe(true);
+    // The calendar only has the user's own event.
+    const ev = (await c.get(`/api/calendar/events?from=${today()}&to=${today()}`)).body as Array<{ title: string }>;
+    expect(ev.map((e) => e.title)).toEqual(['Secret meeting']);
+    // Planning the same day again is served from the saved answer: no second Gemini call.
+    let calls = 0;
+    setGeminiFetch((async () => { calls++; return json({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] }); }) as typeof fetch);
+    expect((await c.post('/api/ai/food-plan', {}).expect(200)).body).toMatchObject({ cached: true, totals: { calories: 1700 } });
+    expect(calls).toBe(0);
     // Too few calories: refused, not shown.
     plan = { ...plan, meals: plan.meals.map((m) => ({ ...m, items: [item('Tiny', 100)] })) };
-    expect((await c.post('/api/ai/food-plan', {}).expect(503)).body.error.message).toMatch(/too low/);
+    expect((await c.post('/api/ai/food-plan', { fresh: true }).expect(503)).body.error.message).toMatch(/too low/);
+    expect(calls).toBe(1);
   });
 
   it('rejects an invalid model answer instead of trusting it', async () => {
@@ -150,45 +159,6 @@ describe('AI routing: Gemini for health and food, Ollama for the rest', () => {
 });
 
 describe('health data from the iPhone', () => {
-  const xml = (rows: string[]) => `<?xml version="1.0" encoding="UTF-8"?>\n<HealthData locale="en_IN">\n${rows.join('\n')}\n</HealthData>\n`;
-  const rec = (type: string, src: string, start: string, value: number, unit: string) =>
-    ` <Record type="${type}" sourceName="${src}" unit="${unit}" creationDate="${start} +0530" startDate="${start} +0530" endDate="${start} +0530" value="${value}"/>`;
-
-  it('imports Apple Health export XML: per-day totals, largest source wins (no double count), preview first', async () => {
-    const c = await signedInUser(app);
-    const body = xml([
-      rec('HKQuantityTypeIdentifierStepCount', 'iPhone', '2026-12-20 08:00:00', 3000, 'count'),
-      rec('HKQuantityTypeIdentifierStepCount', 'iPhone', '2026-12-20 18:00:00', 2000, 'count'),
-      rec('HKQuantityTypeIdentifierStepCount', 'Apple Watch', '2026-12-20 08:00:00', 5200, 'count'),
-      rec('HKQuantityTypeIdentifierActiveEnergyBurned', 'iPhone', '2026-12-20 08:00:00', 150.5, 'Cal'),
-      rec('HKQuantityTypeIdentifierActiveEnergyBurned', 'iPhone', '2026-12-20 18:00:00', 100, 'Cal'),
-      rec('HKQuantityTypeIdentifierDistanceWalkingRunning', 'iPhone', '2026-12-20 18:00:00', 3.4567, 'km'),
-      rec('HKQuantityTypeIdentifierStepCount', 'iPhone', '2026-12-21 09:00:00', 7000, 'count'),
-      rec('HKQuantityTypeIdentifierHeartRate', 'Apple Watch', '2026-12-21 09:00:00', 70, 'count/min'),
-    ]);
-    const preview = (await c.agent.post('/api/device/apple-import?dryRun=true').set('x-csrf-token', c.csrf).set('Content-Type', 'application/xml').send(body).expect(200)).body;
-    expect(preview).toMatchObject({ dryRun: true, days: 2, records: 7, from: '2026-12-20', to: '2026-12-21' });
-    expect(await prisma.dailySteps.count({ where: { source: 'import', steps: 5200 } })).toBe(0);
-
-    const r = (await c.agent.post('/api/device/apple-import').set('x-csrf-token', c.csrf).set('Content-Type', 'application/xml').send(body).expect(200)).body;
-    expect(r).toMatchObject({ saved: 2, skipped: 0 });
-    const s = (await c.get('/api/health/overview?from=2026-12-20&to=2026-12-21').expect(200)).body;
-    const day = (s.days ?? s.series ?? s).find?.((d: { date: string }) => d.date === '2026-12-20');
-    if (day) expect(day).toMatchObject({ steps: 5200, activeEnergyKcal: 250.5, walkKm: 3.46 });
-    const row = await prisma.dailySteps.findFirstOrThrow({ where: { source: 'import', steps: 5200 } });
-    expect(row).toMatchObject({ activeEnergyKcal: 250.5, distanceKm: 3.46 });
-
-    // Re-importing updates in place; no duplicates.
-    await c.agent.post('/api/device/apple-import').set('x-csrf-token', c.csrf).set('Content-Type', 'application/xml').send(body).expect(200);
-    expect(await prisma.dailySteps.count({ where: { userId: row.userId } })).toBe(2);
-  });
-
-  it('refuses a file that is not a health export', async () => {
-    const c = await signedInUser(app);
-    const r = await c.agent.post('/api/device/apple-import').set('x-csrf-token', c.csrf).set('Content-Type', 'application/xml').send('<x>hello</x>').expect(400);
-    expect(r.body.error.message).toMatch(/No steps or activity/);
-  });
-
   it('iPhone Shortcut receiver: needs a device token, accepts only the health route, saves as device data', async () => {
     const c = await signedInUser(app);
     const t = await newDevice(c);
@@ -201,8 +171,7 @@ describe('health data from the iPhone', () => {
     // Shortcuts may send numbers as text with a decimal comma.
     const ok = (await request(dev).post('/device/health').set('Authorization', `Bearer ${t.token}`).send({ steps: '8123', activeEnergyKcal: '312,6', distanceKm: 5.9 }).expect(200)).body;
     expect(ok).toMatchObject({ ok: true, date: today() });
-    const d = (await c.get('/api/dashboard').expect(200)).body;
-    expect(d.activity).toMatchObject({ steps: 8123, activeEnergyKcal: 312.6 });
+    expect((await c.get(`/api/health/steps?from=${today()}&to=${today()}`).expect(200)).body[0]).toMatchObject({ steps: 8123, activeEnergyKcal: 312.6 });
     await request(dev).post('/device/health').set('Authorization', `Bearer ${t.token}`).send({ steps: -5 }).expect(400);
     // Revoked tokens stop working; others can't revoke mine.
     const other = await signedInUser(app);
@@ -267,20 +236,19 @@ describe('dashboard extras', () => {
     expect((await c.get(`/api/notes/${n.id}`)).body.body).toBe('ఈ రోజు బాగుంది ₹500 ఖర్చు 😊');
   });
 
-  it('reading habit counts pages; heatmap counts logged things; sleep is gone', async () => {
+  it('reading habit counts pages; the dashboard has water; heatmap and sleep are gone', async () => {
     const c = await signedInUser(app);
     const h = (await c.post('/api/habits', { name: 'Read 20 pages', targetCount: 20 }).expect(201)).body;
     await c.put(`/api/habits/${h.id}/count`, { date: today(), count: 12 }).expect(200);
     let d = (await c.get('/api/dashboard').expect(200)).body;
-    expect(d.reading).toEqual({ id: h.id, name: 'Read 20 pages', target: 20, today: 12 });
+    expect(d.reading).toEqual({ id: h.id, name: 'Read 20 pages', target: 20, pages: 12 });
     expect(d.sleep).toBeUndefined();
     const done = (await c.put(`/api/habits/${h.id}/count`, { date: today(), count: 20 }).expect(200)).body;
     expect(done.completed).toBe(true);
     await c.post('/api/health/water', { amountMl: 250 }).expect(201);
     d = (await c.get('/api/dashboard').expect(200)).body;
     expect(d.water).toMatchObject({ consumedMl: 250, glassMl: 250 });
-    const hm = (await c.get('/api/dashboard/heatmap').expect(200)).body;
-    expect(hm.days).toEqual([{ date: today(), count: 2, level: 1 }]);
+    await c.get('/api/dashboard/heatmap').expect(404);
   });
 
   it('weather: looks the city up once, then serves the forecast (mocked Open-Meteo)', async () => {
@@ -335,6 +303,8 @@ describe('AI on the hosted site (Vercel): no Ollama there, so Gemini answers eve
 
     // "Never send health data" still keeps food/health off Gemini.
     await c.patch('/api/settings/preferences', { aiExcludeHealth: true }).expect(200);
-    expect((await c.post('/api/ai/meal-estimate', { text: '2 dosa' }).expect(503)).body.error.message).toMatch(/Never send health data/);
+    // Food AI is off: the built-in list answers instead, with the reason (no Gemini call).
+    expect((await c.post('/api/ai/meal-estimate', { text: '2 dosa' }).expect(200)).body).toMatchObject({ provider: 'static', note: expect.stringMatching(/Never send health data/) });
+    expect(asked.length).toBe(2);
   });
 });

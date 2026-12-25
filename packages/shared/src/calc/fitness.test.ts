@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorkoutPlan, isNewRecord, missingPlanInputs, personalRecords, type LibraryExercise, type PlanInputs } from './fitness';
-import { fitsDiet, groceryList, scaleNutrients, suggestSwaps, sumNutrients } from './nutrition';
+import { fitsDiet, scaleNutrients, suggestSwaps, sumNutrients } from './nutrition';
 
 const lib: LibraryExercise[] = [
   { id: 'squat', name: 'Bodyweight squat', category: 'LEGS', equipment: null, measure: 'reps' },
@@ -73,7 +73,7 @@ describe('nutrition', () => {
     expect(fitsDiet(['veg', 'jain'], 'jain')).toBe(true);
     expect(fitsDiet(['veg', 'contains-peanut'], 'vegetarian', ['peanut'])).toBe(false);
   });
-  it('swaps and groceries', () => {
+  it('swaps', () => {
     const food = { id: 'a', name: 'Aloo paratha', tags: ['veg'], calories: 300, proteinG: 6, carbsG: 40, fatG: 12, fibreG: 3 };
     const pool = [food,
       { id: 'b', name: 'Moong dal chilla', tags: ['veg'], calories: 220, proteinG: 12, carbsG: 25, fatG: 6, fibreG: 5 },
@@ -81,6 +81,5 @@ describe('nutrition', () => {
     const s = suggestSwaps(food, pool, 'vegetarian');
     expect(s.map((x) => x.food.id)).toEqual(['b']);
     expect(s[0]!.reasons).toContain('+6 g protein');
-    expect(groceryList([{ name: 'Poha', servings: 1, servingDesc: '1 plate' }, { name: 'poha ', servings: 2 }])).toEqual([{ name: 'Poha', quantity: '3 × 1 plate' }]);
   });
 });

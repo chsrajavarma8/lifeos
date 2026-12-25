@@ -21,7 +21,7 @@ export class ApiError extends Error {
 
 const CSRF_COOKIE_NAMES = ['__Host-lifeos_csrf', 'lifeos_csrf'];
 
-function readCsrfCookie(): string | null {
+export function readCsrfCookie(): string | null {
   for (const part of document.cookie.split('; ')) {
     const [k, ...v] = part.split('=');
     if (k && CSRF_COOKIE_NAMES.includes(k)) return decodeURIComponent(v.join('='));

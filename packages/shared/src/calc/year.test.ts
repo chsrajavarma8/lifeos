@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isoWeekday } from '../dates';
-import { daysInYear, monthGrid, startOfWeek, weekdayColumn, weekdayOrder, yearGrid, yearProgress } from './year';
+import { daysInYear, monthGrid, startOfWeek, weekdayColumn, weekdayOrder, yearGrid } from './year';
 
 describe('2027 year', () => {
   it('1 January 2027 is a Friday', () => {
@@ -15,13 +15,6 @@ describe('2027 year', () => {
   });
   it('February 2027 has 28 days', () => {
     expect(monthGrid(2027, 2).weeks.flat().filter(Boolean)).toHaveLength(28);
-  });
-  it('progress: before, during, after', () => {
-    expect(yearProgress('2026-12-25')).toEqual({ phase: 'before', daysUntilStart: 7 });
-    expect(yearProgress('2027-01-01')).toMatchObject({ phase: 'during', dayOfYear: 1, daysRemaining: 364 });
-    const end = yearProgress('2027-12-31');
-    expect(end).toMatchObject({ phase: 'during', dayOfYear: 365, daysRemaining: 0, percent: 100 });
-    expect(yearProgress('2028-01-01')).toEqual({ phase: 'after' });
   });
 });
 

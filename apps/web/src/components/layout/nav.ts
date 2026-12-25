@@ -28,7 +28,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/planner', label: 'Daily Planner', icon: ListChecks, group: 'plan', tone: 'productivity', mobileMain: true },
   { to: '/health', label: 'Health', icon: HeartPulse, group: 'track', tone: 'health', mobileMain: true },
   { to: '/fitness', label: 'Fitness', icon: Dumbbell, group: 'track', tone: 'fitness' },
-  { to: '/nutrition', label: 'Nutrition', icon: Apple, group: 'track', tone: 'highlight' },
+  { to: '/nutrition', label: 'Food', icon: Apple, group: 'track', tone: 'highlight' },
   { to: '/habits', label: 'Habits', icon: Repeat, group: 'track', tone: 'health' },
   { to: '/mind', label: 'Clear your mind', icon: NotebookPen, group: 'you', tone: 'productivity' },
   { to: '/settings', label: en.nav.settings, icon: Settings, group: 'you', tone: 'neutral' },

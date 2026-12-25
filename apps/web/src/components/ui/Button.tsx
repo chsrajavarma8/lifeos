@@ -19,7 +19,7 @@ const variants: Record<Variant, string> = {
   danger: 'bg-danger text-white hover:bg-[#991b1b] border border-danger',
 };
 const sizes: Record<Size, string> = {
-  sm: 'h-9 px-3 text-sm gap-1.5',
+  sm: 'h-10 px-3 text-sm gap-1.5', // 40px: the smallest tap target
   md: 'h-11 px-4 text-sm gap-2',
 };
 

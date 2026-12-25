@@ -80,17 +80,12 @@ export const mealItemCreateSchema = z
     date: localDateSchema,
     slot: z.enum(MEAL_SLOTS),
     servings: z.number().min(0.25).max(20).default(1),
+    /** A food you saved yourself. */
     foodItemId: z.string().optional(),
+    /** A food from the static South Indian list (values come from the server's copy of the list). */
+    staticFoodId: z.string().max(80).optional(),
     custom: z.object({ name: z.string().trim().min(1).max(100), ...nutr }).optional(),
   })
-  .refine((v) => Boolean(v.foodItemId) !== Boolean(v.custom), { message: 'Choose a food or enter a custom one' });
+  .refine((v) => [v.foodItemId, v.staticFoodId, v.custom].filter(Boolean).length === 1, { message: 'Choose a food or enter a custom one' });
 export const mealItemUpdateSchema = z.object({ servings: z.number().min(0.25).max(20) });
 
-export const planItemCreateSchema = z.object({
-  date: localDateSchema,
-  slot: z.enum(MEAL_SLOTS),
-  foodItemId: z.string().min(1),
-  servings: z.number().min(0.25).max(20).default(1),
-});
-export const groceryCreateSchema = z.object({ name: z.string().trim().min(1).max(100), quantity: z.string().max(60).nullable().optional() });
-export const groceryUpdateSchema = z.object({ checked: z.boolean().optional(), name: z.string().trim().min(1).max(100).optional(), quantity: z.string().max(60).nullable().optional() });

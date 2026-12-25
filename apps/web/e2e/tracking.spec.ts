@@ -22,9 +22,9 @@ test('create a habit from an example, complete it today, keeps after refresh', a
   await signUpSkipOnboarding(page);
   await goTo(page, 'Habits');
   await expect(page.getByText('No habits yet')).toBeVisible();
-  await page.getByRole('button', { name: 'Read 10 pages' }).click();
+  await page.getByRole('button', { name: 'Read 5 pages' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Name')).toHaveValue('Read 10 pages');
+  await expect(dialog.getByLabel('Name')).toHaveValue('Read 5 pages');
   await dialog.getByRole('button', { name: 'Add habit' }).click();
   await expect(dialog).toBeHidden();
 

@@ -1,32 +1,72 @@
 import { expect, test } from '@playwright/test';
 import { goTo, signUpSkipOnboarding } from './helpers';
 
-test('dashboard: pour water, add and tick the daily checklist, check in mood; all survive refresh', async ({ page }) => {
+test('dashboard: one API call; water and the checklist change at once and survive refresh', async ({ page }) => {
   await signUpSkipOnboarding(page);
-  await expect(page.getByRole('region', { name: 'Weeks' })).toContainText(/weeks? left|Last week/);
-  await expect(page.getByRole('region', { name: 'Weeks' })).toContainText(/2027/);
-  const habits = page.getByRole('region', { name: "Today's habits" });
-  await expect(habits).toContainText('0/8 glasses');
-  await habits.getByRole('button', { name: /Pour a glass/ }).first().click();
-  await expect(habits).toContainText('1/8 glasses');
+  const water = page.getByRole('region', { name: 'Water' });
+  await expect(water).toContainText('0 L');
+  // After a fresh load, the dashboard's data comes from one endpoint (the rest is the app shell: who you are).
+  const calls: string[] = [];
+  page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/') && r.method() === 'GET') calls.push(u.pathname); });
+  await page.reload();
+  await expect(water).toContainText('0 L');
+  await page.waitForTimeout(500);
+  const dataCalls = calls.filter((p) => !['/api/auth/me', '/api/auth/csrf', '/api/settings/preferences'].includes(p));
+  expect(dataCalls).toEqual(['/api/dashboard']);
+  for (const gone of ['Weeks', 'Check in', 'Moves', 'Today in your calendar', 'Tasks']) await expect(page.getByRole('region', { name: gone })).toHaveCount(0);
+  await expect(page.getByText(/in activity/)).toHaveCount(0);
 
-  await habits.getByRole('button', { name: /Add Gym, Read 10 pages, Practise English, Make a reel, No spend day/ }).click();
-  const gym = habits.getByRole('checkbox', { name: 'Gym' });
-  await expect(gym).toHaveAttribute('aria-checked', 'false');
-  await gym.click();
-  await expect(gym).toHaveAttribute('aria-checked', 'true');
-  await expect(habits).toContainText('1/5 ticked');
+  await water.getByRole('button', { name: /Add a glass/ }).click();
+  await expect(water).toContainText('0.25 L');
 
-  const checkIn = page.getByRole('region', { name: 'Check in' });
-  await checkIn.getByRole('radiogroup', { name: 'Mood right now' }).getByRole('radio', { name: 'Good' }).click();
-  await expect(checkIn).toContainText('Mood · Good');
+  const list = page.getByRole('region', { name: 'Activities' });
+  await list.getByRole('button', { name: /Add all \d+/ }).click();
+  for (const name of ['Walking', 'Stretching', 'Yoga', 'Strength training', 'Cycling', 'Meditation', 'Household work', 'Sleep on time']) {
+    await expect(list.getByRole('checkbox', { name })).toBeVisible();
+  }
+  const walking = list.getByRole('checkbox', { name: 'Walking' });
+  await walking.click();
+  await expect(walking).toHaveAttribute('aria-checked', 'true');
+  await expect(list).toContainText('1/12 done');
+  // No time or duration on the checklist.
+  await expect(list.getByText(/\d+\s?(min|h|:\d\d)/)).toHaveCount(0);
+
+  const reading = page.getByRole('region', { name: 'Reading' });
+  await reading.getByRole('button', { name: 'Start 5 pages a day' }).click();
+  await expect(reading).toContainText('of 5 pages');
+  await reading.getByRole('button', { name: 'Add 1 page' }).click();
+  await expect(reading).toContainText(/^.*1\s*of 5 pages/);
+  await page.waitForResponse((r) => r.url().endsWith('/api/today/save') && r.ok());
 
   await page.reload();
-  await expect(page.getByRole('region', { name: "Today's habits" })).toContainText('1/8 glasses');
-  await expect(page.getByRole('region', { name: "Today's habits" }).getByRole('checkbox', { name: 'Gym' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('region', { name: 'Check in' })).toContainText('Mood · Good');
-  // No sleep anywhere on the dashboard.
-  await expect(page.getByRole('main').getByText(/sleep/i)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Water' })).toContainText('0.25 L');
+  await expect(page.getByRole('region', { name: 'Activities' }).getByRole('checkbox', { name: 'Walking' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('region', { name: 'Reading' })).toContainText('1of 5 pages');
+  await expect(page.getByRole('main').getByText(/sleep tracking/i)).toHaveCount(0);
+});
+
+test('10 quick taps on water send one save request with the final amount', async ({ page }) => {
+  await signUpSkipOnboarding(page);
+  const water = page.getByRole('region', { name: 'Water' });
+  await expect(water).toContainText('0 L');
+  const saves: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/today/save')) saves.push(r.postData() ?? ''); });
+  const plus = water.getByRole('button', { name: /Add a glass/ });
+  for (let i = 0; i < 10; i++) await plus.click({ delay: 0 });
+  await expect(water).toContainText('2.5 L'); // shown before any server reply
+  await page.waitForResponse((r) => r.url().endsWith('/api/today/save'));
+  await page.waitForTimeout(1500);
+  expect(saves).toHaveLength(1);
+  expect(JSON.parse(saves[0]!)).toMatchObject({ waterMl: 2500, habits: [] });
+  // Taking two back sends one more request with the new total.
+  const minus = water.getByRole('button', { name: /Remove a glass/ });
+  await minus.click(); await minus.click();
+  await expect(water).toContainText('2 L');
+  await page.waitForResponse((r) => r.url().endsWith('/api/today/save'));
+  expect(saves).toHaveLength(2);
+  expect(JSON.parse(saves[1]!)).toMatchObject({ waterMl: 2000 });
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Water' })).toContainText('2 L');
 });
 
 test('clear your mind: notes are saved as written, cannot be edited, and can be deleted', async ({ page }) => {
@@ -53,7 +93,8 @@ test('settings: AI, iPhone health data and reminders tabs', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Local AI (Ollama)' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Gemini for health & food' })).toBeVisible();
   await page.getByRole('tab', { name: 'iPhone' }).click();
-  for (const h of ['Devices', 'Apple Health sync', 'iPhone Calendar sync', 'Sync history', 'Import a full Apple Health export']) {
+  await expect(page.getByText('Import a full Apple Health export')).toHaveCount(0);
+  for (const h of ['Devices', 'Apple Health sync', 'iPhone Calendar sync', 'Sync history']) {
     await expect(page.getByRole('heading', { name: h })).toBeVisible();
   }
   // The phone address comes from the site itself, so it works from any network once hosted.

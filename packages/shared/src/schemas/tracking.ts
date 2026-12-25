@@ -56,7 +56,6 @@ export const activitySchema = z.object({
   notes: z.string().max(2000).nullable().optional(),
 });
 
-export const csvImportSchema = z.object({ csv: z.string().min(1).max(2_000_000), dryRun: z.boolean().default(true) });
 
 export const habitCreateSchema = z.object({
   name: z.string().trim().min(1).max(80),

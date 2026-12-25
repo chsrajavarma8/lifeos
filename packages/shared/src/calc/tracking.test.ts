@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { estimateCalories, sleepStats, stepsForDay, waterSummary, weekdayPattern } from './tracking';
-import { parseCsv, parseCsvObjects, toCsv } from '../csv';
 
 describe('tracking', () => {
   it('water summary', () => {
@@ -37,12 +36,3 @@ describe('tracking', () => {
   });
 });
 
-describe('csv', () => {
-  it('parses quotes, commas and CRLF', () => {
-    expect(parseCsv('a,b\r\n"x, y","say ""hi"""\r\n')).toEqual([['a', 'b'], ['x, y', 'say "hi"']]);
-    expect(parseCsvObjects('Date,Steps\n2027-01-01,8000\n')).toEqual([{ date: '2027-01-01', steps: '8000' }]);
-  });
-  it('writes safe CSV', () => {
-    expect(toCsv(['a', 'b'], [{ a: '=SUM(1)', b: 'x,y' }])).toBe("a,b\r\n'=SUM(1),\"x,y\"\r\n");
-  });
-});

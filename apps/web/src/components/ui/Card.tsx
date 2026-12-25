@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cx } from './cx';
 import { InfoTip } from './InfoTip';
 
@@ -25,14 +25,15 @@ export interface CardProps {
   as?: 'section' | 'div' | 'article';
 }
 
-/** Frosted card. Do not place a Card inside another Card (avoid stacked blur); use `.panel` inside. */
+/** Frosted card: 12px padding, 16px title, 14px body. Do not place a Card inside another Card; use `.panel` inside. */
 export function Card({ title, icon, accent = 'none', info, action, className, children, as: Tag = 'section' }: CardProps) {
+  const id = useId();
   return (
-    <Tag className={cx('glass relative p-5 sm:p-6', className)}>
+    <Tag aria-labelledby={title ? id : undefined} className={cx('glass relative p-3 text-sm', className)}>
       {(title || action || info) && (
-        <header className="mb-4 flex flex-wrap items-center gap-2.5">
+        <header className="mb-3 flex min-h-8 flex-wrap items-center gap-2">
           {icon && <span aria-hidden className={cx('grid size-8 place-items-center rounded-lg [&>svg]:size-[18px]', accentTile[accent])}>{icon}</span>}
-          {title && <h2 className="text-base font-semibold text-ink">{title}</h2>}
+          {title && <h2 id={id} className="text-base font-semibold text-ink">{title}</h2>}
           <span className="ml-auto flex items-center gap-1">
             {info && <InfoTip text={info} />}
             {action}

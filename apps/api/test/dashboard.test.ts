@@ -1,52 +1,104 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
 import { createApp } from '../src/app';
+import { setWeatherFetch, weatherStats } from '../src/services/weather';
 import { resetDb, signedInUser } from './helpers';
 
 const app = createApp({ registerLimit: 1000 });
 beforeAll(resetDb);
+afterEach(() => setWeatherFetch(null));
 const today = () => DateTime.now().setZone('Asia/Kolkata').toISODate()!;
+const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const forecast = () => json({ timezone: 'Asia/Kolkata', current: { time: '2026-12-25T15:45', temperature_2m: 26.8, relative_humidity_2m: 54, apparent_temperature: 27.6, weather_code: 0, wind_speed_10m: 10.8, is_day: 1 },
+  daily: { time: ['2026-12-25'], temperature_2m_max: [27.8], temperature_2m_min: [18.9], weather_code: [2], precipitation_probability_max: [5], sunrise: ['2026-12-25T06:20'], sunset: ['2026-12-25T17:25'] } });
 
-describe('dashboard', () => {
-  it('new account: every score and value is null (no data), never 0', async () => {
+describe('dashboard (one call)', () => {
+  it('new account: no data shows as empty, never invented', async () => {
     const c = await signedInUser(app);
+    setWeatherFetch((async () => { throw new Error('offline'); }) as typeof fetch);
     const d = (await c.get('/api/dashboard').expect(200)).body;
-    expect(d.scores).toEqual({ health: null, productivity: null, habits: null, fitness: null, daily: null });
-    expect(d.water.hasData).toBe(false);
-    expect(d.sleep).toBeUndefined();
+    expect(d.food).toMatchObject({ slots: [], totals: null });
+    expect(d.water).toMatchObject({ hasData: false, consumedMl: 0 });
+    expect(d.checklist).toEqual([]);
     expect(d.reading).toBeNull();
-    expect(d.mood).toEqual({ mood: null, energy: null });
-    expect(d.activity.steps).toBeNull();
-    expect(d.nutrition.totals).toBeNull();
-    expect(d.agenda).toEqual([]);
-    expect(d.week).toHaveLength(7);
+    expect(d.weather).toHaveProperty('error'); // source unreachable and nothing cached: a message, no made-up weather
+    for (const gone of ['scores', 'agenda', 'tasks', 'week', 'mood', 'activity', 'heatmap']) expect(d).not.toHaveProperty(gone);
   });
 
-  it('scores come from real records', async () => {
+  it('has today’s food, water, checklist and reading; served from cache until something changes', async () => {
     const c = await signedInUser(app);
-    await c.patch('/api/settings/preferences', { waterTargetMl: 2000, stepsTarget: 10000 }).expect(200);
-    await c.post('/api/health/water', { amountMl: 1000 }).expect(201);
-    await c.put('/api/health/steps', { date: today(), steps: 5000 }).expect(200);
-    const t1 = (await c.post('/api/tasks', { title: 'A', date: today() }).expect(201)).body;
-    await c.post('/api/tasks', { title: 'B', date: today() }).expect(201);
-    await c.patch(`/api/tasks/${t1.id}`, { status: 'COMPLETED' }).expect(200);
-    const h = (await c.post('/api/habits', { name: 'Read' }).expect(201)).body;
-    await c.put(`/api/habits/${h.id}/log`, { date: today(), completed: true }).expect(200);
-    await c.post('/api/calendar/events', { title: 'Lecture', date: today(), startTime: '09:00', endTime: '10:00' }).expect(201);
+    const walk = (await c.post('/api/habits', { name: 'Walking' }).expect(201)).body;
+    const read = (await c.post('/api/habits', { name: 'Read 5 pages', targetCount: 5 }).expect(201)).body;
+    await c.post('/api/nutrition/items', { date: today(), slot: 'BREAKFAST', servings: 1, staticFoodId: 'si-idli' }).expect(201);
+    const first = await c.get('/api/dashboard').expect(200);
+    expect(first.headers['x-cache']).toBe('miss');
+    expect(first.body.food.slots[0]).toMatchObject({ slot: 'BREAKFAST', items: [{ name: expect.stringMatching(/^Idli/) }] });
+    expect(first.body.checklist).toEqual([{ id: walk.id, name: 'Walking', icon: null, done: false }]);
+    expect(first.body.reading).toEqual({ id: read.id, name: 'Read 5 pages', target: 5, pages: 0 });
+    expect((await c.get('/api/dashboard').expect(200)).headers['x-cache']).toBe('hit');
+    // A change clears only this user's cache.
+    const other = await signedInUser(app);
+    await other.get('/api/dashboard').expect(200);
+    await c.post('/api/today/save', { date: today(), waterMl: 500, habits: [{ id: walk.id, done: true }] }).expect(200);
+    expect((await other.get('/api/dashboard').expect(200)).headers['x-cache']).toBe('hit');
+    const after = await c.get('/api/dashboard').expect(200);
+    expect(after.headers['x-cache']).toBe('miss');
+    expect(after.body.water).toMatchObject({ hasData: true, consumedMl: 500 });
+    expect(after.body.checklist[0].done).toBe(true);
+    // The other user never sees it.
+    expect((await other.get('/api/dashboard').expect(200)).body.checklist).toEqual([]);
+  });
+
+  it('weather is fetched at most once per 4 hours per place, and a failed refresh keeps the last forecast', async () => {
+    const c = await signedInUser(app);
+    let fail = false;
+    setWeatherFetch((async (u: string | URL | Request) => {
+      if (String(u).includes('geocoding')) return json({ results: [{ name: 'Guntur', latitude: 16.3, longitude: 80.44 }] });
+      if (fail) throw new Error('offline');
+      return forecast();
+    }) as typeof fetch);
+    await c.patch('/api/settings/preferences', { weatherCity: 'Guntur' }).expect(200);
+    const [a, b] = await Promise.all([c.get('/api/dashboard/weather').expect(200), c.get('/api/dashboard/weather').expect(200)]);
+    expect(a.body.city).toBe('Guntur'); expect(b.body.city).toBe('Guntur');
+    for (let i = 0; i < 3; i++) await c.get('/api/dashboard/weather').expect(200);
+    expect(weatherStats.calls).toBe(1);
+    // Four hours later the source is down: the last forecast is still shown.
+    const realNow = Date.now;
+    Date.now = () => realNow() + 4 * 3600_000 + 1000;
+    try {
+      fail = true;
+      const w = (await c.get('/api/dashboard/weather').expect(200)).body;
+      expect(w).toMatchObject({ city: 'Guntur', stale: true, current: { temperature: 27 } });
+      expect(weatherStats.calls).toBe(2);
+    } finally { Date.now = realNow; }
+  });
+});
+
+describe('batched save (POST /api/today/save)', () => {
+  it('saves final states in one request: water total, checklist, reading pages', async () => {
+    const c = await signedInUser(app);
+    const yoga = (await c.post('/api/habits', { name: 'Yoga' }).expect(201)).body;
+    const read = (await c.post('/api/habits', { name: 'Read 5 pages', targetCount: 5 }).expect(201)).body;
+    const r = (await c.post('/api/today/save', { date: today(), waterMl: 750, habits: [{ id: yoga.id, done: true }, { id: read.id, count: 5 }] }).expect(200)).body;
+    expect(r).toMatchObject({ waterMl: 750, habits: [{ id: yoga.id, done: true }, { id: read.id, done: true, count: 5 }] });
+    // Lower total: water is taken back from the newest entries; never below zero.
+    await c.post('/api/today/save', { date: today(), waterMl: 250, habits: [{ id: yoga.id, done: false }] }).expect(200);
+    expect((await c.get(`/api/health/water/summary?date=${today()}`)).body.consumedMl).toBe(250);
+    await c.post('/api/today/save', { date: today(), waterMl: -250 }).expect(400);
+    await c.post('/api/today/save', { date: today(), waterMl: 0 }).expect(200);
+    expect((await c.get(`/api/health/water/summary?date=${today()}`)).body).toMatchObject({ hasData: false, consumedMl: 0 });
     const d = (await c.get('/api/dashboard').expect(200)).body;
-    expect(d.scores).toMatchObject({ health: 50, productivity: 50, habits: 100, fitness: 50 });
-    expect(d.scores.daily).toBe(62.5);
-    expect(d.tasks).toMatchObject({ total: 2, done: 1 });
-    expect(d.habits).toEqual([{ id: h.id, name: 'Read', doneToday: true, current: 1 }]);
-    expect(d.agenda.map((a: { title: string }) => a.title)).toContain('Lecture');
+    expect(d.checklist.find((h: { id: string }) => h.id === yoga.id).done).toBe(false);
+    expect(d.reading.pages).toBe(5);
   });
 
-  it('week follows the Sunday week start by default', async () => {
+  it('refuses other people’s items and future days', async () => {
     const c = await signedInUser(app);
-    const d = (await c.get('/api/dashboard?date=2026-12-25').expect(200)).body;
-    expect(d.week[0].date).toBe('2026-12-20');
-    await c.patch('/api/settings/preferences', { weekStart: 1 }).expect(200);
-    const d2 = (await c.get('/api/dashboard?date=2026-12-25').expect(200)).body;
-    expect(d2.week[0].date).toBe('2026-12-21');
+    const other = await signedInUser(app);
+    const theirs = (await other.post('/api/habits', { name: 'Theirs' }).expect(201)).body;
+    await c.post('/api/today/save', { date: today(), habits: [{ id: theirs.id, done: true }] }).expect(400);
+    const tomorrow = DateTime.fromISO(today()).plus({ days: 1 }).toISODate()!;
+    await c.post('/api/today/save', { date: tomorrow, waterMl: 250 }).expect(400);
+    expect((await other.get('/api/dashboard')).body.checklist[0].done).toBe(false);
   });
 });

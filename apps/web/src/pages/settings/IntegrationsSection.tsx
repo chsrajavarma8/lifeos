@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { DateTime } from 'luxon';
-import { CalendarDays, ExternalLink, KeyRound, Link2, RefreshCw, Sparkles, Unplug, Wheat } from 'lucide-react';
+import { CalendarDays, ExternalLink, KeyRound, Link2, RefreshCw, Sparkles, Unplug } from 'lucide-react';
 import { EVENT_CATEGORIES } from '@lifeos/shared';
 import { api, formValues, useApi, useApiMutation, useSubmit } from '../../lib/queries';
 import { CATEGORY_STYLE } from '../../lib/calendarStyle';
 import { Badge, Button, Card, ErrorState, Field, FormFooter, Loading, useToast } from '../../components/ui';
 
 interface KeyStatus { configured: boolean; source: 'settings' | 'env' | null; hint: string | null }
-interface Integrations { gemini: KeyStatus & { model: string }; usda: KeyStatus; google: KeyStatus & { clientId: string | null; redirectUri: string } }
+interface Integrations { gemini: KeyStatus & { model: string }; google: KeyStatus & { clientId: string | null; redirectUri: string } }
 interface GoogleStatus {
   configured: boolean; connected: boolean;
   account: { email: string | null; status: 'ACTIVE' | 'EXPIRED' | 'REVOKED'; lastError: string | null } | null;
@@ -157,7 +157,6 @@ const LINKS = [
   { href: 'https://console.cloud.google.com/apis/credentials', label: 'Google OAuth clients', sub: 'Google Cloud Console → Credentials' },
   { href: 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com', label: 'Turn on the Google Calendar API', sub: 'Google Cloud Console → Library' },
   { href: 'https://myaccount.google.com/connections', label: 'Apps with access to your Google account', sub: 'Remove LIFEOS access here' },
-  { href: 'https://fdc.nal.usda.gov/api-key-signup', label: 'Get a USDA FoodData Central key', sub: 'Free, for food search' },
 ];
 
 export function IntegrationsSection() {
@@ -190,17 +189,6 @@ export function IntegrationsSection() {
             )}
             <SecretForm url="/api/integrations/gemini" field="apiKey" label={i.data.gemini.configured ? 'Replace API key' : 'API key'} placeholder="Paste your Gemini API key" onSaved={reload}
               extra={<Field label="Model" hint="A model id from Google's Gemini models list."><input name="model" defaultValue={i.data.gemini.model} spellCheck={false} /></Field>} />
-          </div>
-        </Card>
-
-        <Card title="USDA food search" icon={<Wheat className="size-5" />} accent="health">
-          <div className="space-y-4">
-            <p className="text-sm text-ink-muted">Optional. Lets Nutrition search the USDA FoodData Central database for foods not in the Indian food list.</p>
-            <KeyLine s={i.data.usda} what="USDA key" />
-            {i.data.usda.configured && (
-              <div className="flex flex-wrap gap-2"><TestButton url="/api/integrations/usda/test" />{i.data.usda.source === 'settings' && <Button size="sm" variant="ghost" onClick={() => void del('usda')}>Remove key</Button>}</div>
-            )}
-            <SecretForm url="/api/integrations/usda" field="apiKey" label={i.data.usda.configured ? 'Replace API key' : 'API key'} placeholder="Paste your USDA key" onSaved={reload} />
           </div>
         </Card>
 

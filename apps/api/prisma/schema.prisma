@@ -349,6 +349,7 @@ model User {
   integrationSecrets IntegrationSecret[]
   thoughtNotes       ThoughtNote[]
   deviceSyncLogs     DeviceSyncLog[]
+  aiCache            AiCache[]
   deviceTokens       DeviceToken[]
 }
 
@@ -944,21 +945,23 @@ model Meal {
 }
 
 model MealItem {
-  id         String    @id @default(cuid())
-  userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  mealId     String
-  meal       Meal      @relation(fields: [mealId], references: [id], onDelete: Cascade)
-  foodItemId String?
-  foodItem   FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
-  name       String
-  servings   Float
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mealId       String
+  meal         Meal      @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  foodItemId   String?
+  foodItem     FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+  /// Id in the static food list (packages/shared/src/data/southIndianFoods.ts), when picked from it.
+  staticFoodId String?
+  name         String
+  servings     Float
   // Snapshot of estimated nutrition at log time.
-  calories   Float
-  proteinG   Float
-  carbsG     Float
-  fatG       Float
-  fibreG     Float
+  calories     Float
+  proteinG     Float
+  carbsG       Float
+  fatG         Float
+  fibreG       Float
 
   @@index([mealId])
   @@index([userId])
@@ -1538,4 +1541,24 @@ model DeviceSyncLog {
   createdAt  DateTime       @default(now())
 
   @@index([userId, createdAt])
+}
+
+/// Saved AI (Gemini) answers, so the same question never pays twice. `key` is a SHA-256 of the
+/// normalised input; `query` keeps the normalised search text so saved food results can be searched.
+model AiCache {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// food-search | meal-estimate | food-plan | suggestions
+  kind      String
+  key       String
+  query     String?
+  data      Json
+  provider  String
+  model     String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@unique([userId, kind, key])
+  @@index([userId, kind, query])
 }

@@ -7,7 +7,7 @@ test('new account: empty states, survives refresh, sign out and back in', async 
   const email = await signUpSkipOnboarding(page);
 
   // A new account shows empty states, never invented numbers.
-  await expect(page.getByRole('img', { name: /Daily progress: No data yet/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Food today' })).toContainText('No data yet');
   await expect(page.getByText('0%')).toHaveCount(0);
 
   await page.reload();
@@ -30,7 +30,7 @@ test('new account: empty states, survives refresh, sign out and back in', async 
 
 test('no horizontal overflow on the main pages', async ({ page }) => {
   await signUpSkipOnboarding(page);
-  for (const path of ['/', '/planner', '/calendar', '/settings']) {
+  for (const path of ['/', '/nutrition', '/nutrition?tab=list', '/planner', '/calendar', '/settings']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

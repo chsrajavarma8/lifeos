@@ -107,7 +107,7 @@ describe('POST /api/device/health', () => {
     rows = await steps(c.userId);
     expect(rows.map((r) => [r.date.toISOString().slice(0, 10), r.steps, r.activeEnergyKcal])).toEqual([[plus(t, -2), null, 180.5], [plus(t, -1), 9000, null], [t, 7010, 245]]);
     // The dashboard and health pages read it.
-    expect((await c.get('/api/dashboard').expect(200)).body.activity).toMatchObject({ steps: 7010, activeEnergyKcal: 245 });
+    expect((await c.get(`/api/health/steps?from=${t}&to=${t}`).expect(200)).body[0]).toMatchObject({ steps: 7010, activeEnergyKcal: 245 });
     const info = (await c.get('/api/device/info')).body;
     expect(info.devices[0]).toMatchObject({ status: 'ok' });
     expect(info.devices[0].lastHealthAt).toBeTruthy();

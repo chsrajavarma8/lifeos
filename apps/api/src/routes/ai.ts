@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { DateTime, addDays, localDateSchema, localDateToDbDate } from '@lifeos/shared';
+import { DateTime, addDays, localDateSchema, localDateToDbDate, normaliseQuery, searchStaticFoods } from '@lifeos/shared';
 import { classesInRange, eventsInRange } from '../services/calendar';
 import { prisma } from '../lib/prisma';
 import { parse } from '../lib/validate';
@@ -9,10 +9,11 @@ import { AppError, notFound } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { userIdOf } from '../middleware/auth';
 import { userContext } from '../lib/userContext';
-import { AiError, HOSTED_NO_OLLAMA, MIN_PLAN_KCAL, isHosted, askJson, foodPlanSchema, mealEstimateSchema, polishThought, suggestionsSchema } from '../services/ai';
+import { AiError, HOSTED_NO_OLLAMA, MIN_PLAN_KCAL, isHosted, foodPlanSchema, mealEstimateSchema, polishThought, suggestionsSchema } from '../services/ai';
 import { OllamaError, ollamaModels } from '../services/ollama';
 import { resolveSecret } from '../services/secrets';
 import { healthSeries } from '../services/daily';
+import { cachedAsk, lastSaved } from '../services/aiCache';
 
 const aiErr = (e: unknown): never => { if (e instanceof AiError) throw new AppError(503, 'ai_unavailable', e.message); throw e; };
 
@@ -113,46 +114,61 @@ export function aiRouter() {
   }));
 
   r.post('/suggestions', handler(async (req, res) => {
-    const { area } = parse(z.object({ area: z.enum(['general', 'health']) }), req.body);
+    const { area, fresh } = parse(z.object({ area: z.enum(['general', 'health']), fresh: z.boolean().optional() }), req.body);
     const ctx = await userContext(userIdOf(req));
     const from = addDays(ctx.today, -6);
     const [series, tasks, habitLogs, habits] = await Promise.all([
       healthSeries(ctx.userId, from, ctx.today, true),
       prisma.task.findMany({ where: { userId: ctx.userId, date: { gte: localDateToDbDate(from), lte: localDateToDbDate(ctx.today) } }, select: { status: true } }),
       prisma.habitLog.count({ where: { userId: ctx.userId, completed: true, date: { gte: localDateToDbDate(from) } } }),
-      prisma.habit.findMany({ where: { userId: ctx.userId, archivedAt: null }, select: { name: true, targetCount: true } }),
+      prisma.habit.findMany({ where: { userId: ctx.userId, archivedAt: null }, select: { name: true } }),
     ]);
-    const avg = (xs: Array<number | null>) => { const v = xs.filter((x): x is number => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
     const facts = {
-      lastSevenDays: {
-        tasksPlanned: tasks.length, tasksDone: tasks.filter((t) => t.status === 'COMPLETED').length,
-        habits: habits.map((h) => h.name), habitCheckIns: habitLogs,
-        waterMlAvg: avg(series.map((d) => d.waterMl)), stepsAvg: avg(series.map((d) => d.steps)),
-        activeEnergyKcalAvg: avg(series.map((d) => d.activeEnergyKcal)), workouts: series.reduce((a, d) => a + (d.workouts ?? 0), 0),
-        moodAvgOutOf5: avg(series.map((d) => d.mood)), energyAvgOutOf5: avg(series.map((d) => d.energy)),
-      },
+      tasksPlanned: tasks.length, tasksDone: tasks.filter((t) => t.status === 'COMPLETED').length,
+      habits: habits.map((h) => h.name), habitCheckIns: habitLogs,
+      waterMlAvg: avg(series.map((d) => d.waterMl)), stepsAvg: avg(series.map((d) => d.steps)),
+      activeKcalAvg: avg(series.map((d) => d.activeEnergyKcal)), workouts: series.reduce((a, d) => a + (d.workouts ?? 0), 0),
     };
     const task = area === 'health'
-      ? 'Give up to 4 gentle, specific suggestions for water, walking, movement and food habits for the coming week, based on these numbers. Missing numbers mean no data, not zero; suggest logging them instead.'
-      : 'Give up to 4 specific, encouraging suggestions to plan the coming week better: tasks, habits, focus and rest. Base them on these numbers. Missing numbers mean no data.';
+      ? 'Last 7 days below (null = no data, not zero). Give 4 short, specific tips for water, walking, movement and food this week.'
+      : 'Last 7 days below (null = no data). Give 4 short, specific tips to plan the week better: tasks, habits, focus, rest.';
     try {
-      const r2 = await askJson(ctx.userId, area === 'health' ? 'health' : 'general', task, JSON.stringify(facts), suggestionsSchema);
-      res.json({ ...r2.data, provider: r2.provider, model: r2.model, note: r2.note ?? null });
-    } catch (e) { aiErr(e); }
+      const r2 = await cachedAsk({
+        userId: ctx.userId, area: area === 'health' ? 'health' : 'general', kind: 'suggestions', query: `${area}:${ctx.today}`,
+        keyParts: [area, ctx.today, facts, fresh ? Date.now() : 0], ttlDays: 1, task, input: JSON.stringify(facts), schema: suggestionsSchema, maxOutputTokens: 600,
+      });
+      res.json({ ...r2.data, provider: r2.provider, model: r2.model, note: r2.note ?? null, cached: r2.cached });
+    } catch (e) {
+      const last = e instanceof AiError ? await lastSaved(ctx.userId, 'suggestions', suggestionsSchema) : null;
+      if (last) return void res.json({ ...last.data, provider: 'saved', model: 'saved', cached: true, note: `${(e as Error).message} Showing your last saved suggestions.` });
+      aiErr(e);
+    }
   }));
 
-  // Describe a meal in words; returns estimates for the user to review. Nothing is saved here.
+  // Describe a meal in words; returns estimates for the user to review. Nothing is logged here.
   r.post('/meal-estimate', handler(async (req, res) => {
     const { text } = parse(z.object({ text: z.string().trim().min(3).max(500) }), req.body);
+    const userId = userIdOf(req);
+    const q = normaliseQuery(text);
     try {
-      const r2 = await askJson(userIdOf(req), 'food', 'Estimate the nutrition of this meal, typical Indian home portions unless stated. One item per food. Values are estimates.', text, mealEstimateSchema);
-      res.json({ ...r2.data, provider: r2.provider, model: r2.model, note: r2.note ?? null });
-    } catch (e) { aiErr(e); }
+      const r2 = await cachedAsk({
+        userId, area: 'food', kind: 'meal-estimate', query: q, keyParts: [q], ttlDays: 180,
+        task: 'Estimate nutrition per item of this meal (Indian home portions unless stated). One item per food.', input: text, schema: mealEstimateSchema, maxOutputTokens: 700,
+      });
+      res.json({ ...r2.data, provider: r2.provider, model: r2.model, note: r2.note ?? null, cached: r2.cached });
+    } catch (e) {
+      if (!(e instanceof AiError)) throw e;
+      // Gemini failed: use the built-in list for the parts we recognise. No retry.
+      const items = text.split(/,|\band\b|\bwith\b|\+/i).map((part) => part.replace(/\d+([.,]\d+)?|\b(cups?|pieces?|pcs|plates?|bowls?|glass(es)?|small|large|big|of|a|an)\b/gi, ' ').trim()).filter(Boolean).map((part) => searchStaticFoods({ q: part })[0]).filter((f): f is NonNullable<typeof f> => Boolean(f))
+        .map((f) => ({ name: f.name, quantity: f.serving, calories: f.calories, proteinG: f.proteinG, carbsG: f.carbsG, fatG: f.fatG }));
+      if (!items.length) aiErr(e);
+      res.json({ items, note: `${e.message} These come from the built-in food list (approximate).`, provider: 'static', model: 'food list', cached: true });
+    }
   }));
 
   // ── Food plan for a day: meals with times, from everything in Settings. Shown for approval; nothing saved. ──
   r.post('/food-plan', handler(async (req, res) => {
-    const { date, request } = parse(z.object({ date: localDateSchema.optional(), request: z.string().trim().max(300).optional() }), req.body);
+    const { date, request, fresh } = parse(z.object({ date: localDateSchema.optional(), request: z.string().trim().max(300).optional(), fresh: z.boolean().optional() }), req.body);
     const ctx = await userContext(userIdOf(req));
     const day = date ?? ctx.today;
     if (day < ctx.today || day > addDays(ctx.today, 14)) throw new AppError(400, 'bad_request', 'Pick today or a day in the next two weeks.');
@@ -164,59 +180,77 @@ export function aiRouter() {
       healthSeries(ctx.userId, from, ctx.today, true),
       Promise.all([eventsInRange(ctx.userId, ctx.timeZone, day, day), classesInRange(ctx.userId, ctx.timeZone, day, day)]).then(([a, b]) => [...a, ...b]),
     ]);
-    const avg = (xs: Array<number | null>) => { const v = xs.filter((x): x is number => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
     const t = (iso: string) => DateTime.fromISO(iso).setZone(ctx.timeZone).toFormat('HH:mm');
     const calorieTarget = prefs?.calorieTarget && prefs.calorieTarget >= MIN_PLAN_KCAL && prefs.calorieTarget <= 4500 ? prefs.calorieTarget : null;
-    // Only times are shared from the calendar, never titles or notes.
-    const facts = {
-      day, weekday: DateTime.fromISO(day).toFormat('cccc'),
+    // Only times are shared from the calendar, never titles or notes. Null = not set.
+    const profileFacts = {
+      day: `${day} ${DateTime.fromISO(day).toFormat('ccc')}`,
       person: { age: profile?.age ?? null, heightCm: profile?.heightCm ?? null, weightKg: weight?.weightKg ?? null },
-      goals: { fitnessGoal: prefs?.fitnessGoal ?? null, fitnessLevel: prefs?.fitnessLevel ?? null, calorieTargetKcal: calorieTarget, proteinTargetG: prefs?.proteinTargetG ?? null, waterTargetMl: prefs?.waterTargetMl ?? null },
-      food: { diet: prefs?.diet ?? null, avoid: prefs?.foodRestrictions ?? [], dailyFoodBudget: prefs?.foodBudgetMinor ? `${(prefs.foodBudgetMinor / 100).toFixed(0)} ${profile?.currency ?? 'INR'}` : null, healthConsiderations: prefs?.healthConsiderations ?? null },
-      routine: { wake: prefs?.wakeTime ?? null, bed: prefs?.sleepTime ?? null, workOrCollege: prefs?.workStart && prefs.workEnd && (prefs.workDays ?? []).includes(DateTime.fromISO(day).weekday) ? `${prefs.workStart}-${prefs.workEnd}` : null, usualMealTimes: prefs?.mealTimes ?? null, workoutTime: prefs?.preferredWorkoutTime ?? null },
-      busyTimes: occ.filter((o) => !o.allDay && o.isBusy && !o.description?.startsWith(FOOD_PLAN_MARK)).map((o) => `${t(o.start)}-${t(o.end)}`),
-      lastSevenDaysAverages: { steps: avg(series.map((d) => d.steps)), activeEnergyKcal: avg(series.map((d) => d.activeEnergyKcal)), waterMl: avg(series.map((d) => d.waterMl)), workouts: series.reduce((a, d) => a + (d.workouts ?? 0), 0) },
-      userRequest: request ?? null,
+      goal: { fitness: prefs?.fitnessGoal ?? null, kcal: calorieTarget, proteinG: prefs?.proteinTargetG ?? null, waterMl: prefs?.waterTargetMl ?? null },
+      food: { diet: prefs?.diet ?? null, avoid: prefs?.foodRestrictions ?? [], budget: prefs?.foodBudgetMinor ? `${(prefs.foodBudgetMinor / 100).toFixed(0)} ${profile?.currency ?? 'INR'}/day` : null, health: prefs?.healthConsiderations ?? null },
+      routine: { wake: prefs?.wakeTime ?? null, bed: prefs?.sleepTime ?? null, work: prefs?.workStart && prefs.workEnd && (prefs.workDays ?? []).includes(DateTime.fromISO(day).weekday) ? `${prefs.workStart}-${prefs.workEnd}` : null, meals: prefs?.mealTimes ?? null, workout: prefs?.preferredWorkoutTime ?? null },
+      busy: occ.filter((o) => !o.allDay && o.isBusy).map((o) => `${t(o.start)}-${t(o.end)}`),
+      request: request ? normaliseQuery(request) : null,
     };
+    const facts = { ...profileFacts, avg7d: { steps: avg(series.map((d) => d.steps)), activeKcal: avg(series.map((d) => d.activeEnergyKcal)) } };
     const task = [
-      'Plan realistic meals with clock times for this one day, for a person in India. Use everyday, affordable home-style food that fits their diet, foods to avoid, budget and routine.',
-      'Put each meal at a sensible time: respect wake and bed times, usual meal times, work hours and busy times (do not schedule over them); dinner at least 2 hours before bed.',
-      `Total calories must be between ${MIN_PLAN_KCAL} and 3500 kcal; match the calorie and protein targets if given, otherwise estimate a moderate amount from age, height, weight, goal and activity. Never plan crash diets or fasting.`,
-      'Give each meal 1-5 items with quantities and estimated nutrition, a short title (for example "Poha and curd"), and one short reason. Add one water tip.',
-      'If health considerations are given, keep food gentle and note in "note" that a doctor or dietitian should be consulted. Missing values mean no data.',
+      'Plan one realistic day of Indian home-style meals with clock times (HH:mm), fitting diet, foods to avoid, budget and routine.',
+      'Avoid busy times; dinner 2+ hours before bed.',
+      `Total ${MIN_PLAN_KCAL}-3500 kcal, matching kcal/protein goals if given. No crash diets or fasting.`,
+      'Each meal: 1-5 items with quantity and nutrition, a short title, one short reason. Add one water tip. If health notes are given, say in "note" to consult a doctor or dietitian.',
     ].join(' ');
-    try {
-      const r2 = await askJson(ctx.userId, 'food', task, JSON.stringify(facts), foodPlanSchema);
-      const meals = [...r2.data.meals].sort((a, b) => a.time.localeCompare(b.time));
+    const shape = (data: z.infer<typeof foodPlanSchema>) => {
+      const meals = [...data.meals].sort((a, b) => a.time.localeCompare(b.time));
       const total = meals.reduce((a, m) => a + m.items.reduce((x, i) => x + i.calories, 0), 0);
-      if (total < MIN_PLAN_KCAL) throw new AiError('The suggested plan was too low in calories, so it was not shown. Try again.');
-      res.json({ date: day, meals, totals: { calories: Math.round(total), proteinG: Math.round(meals.reduce((a, m) => a + m.items.reduce((x, i) => x + i.proteinG, 0), 0)) }, waterTip: r2.data.waterTip, note: r2.data.note, provider: r2.provider, model: r2.model, aiNote: r2.note ?? null });
-    } catch (e) { aiErr(e); }
+      return { meals, total, totals: { calories: Math.round(total), proteinG: Math.round(meals.reduce((a, m) => a + m.items.reduce((x, i) => x + i.proteinG, 0), 0)) } };
+    };
+    try {
+      // The key leaves out the 7-day averages, so planning the same day again (same settings and request) is free.
+      const r2 = await cachedAsk({
+        userId: ctx.userId, area: 'food', kind: 'food-plan', query: day, keyParts: [profileFacts, fresh ? Date.now() : 0], ttlDays: 14,
+        task, input: JSON.stringify(facts), schema: foodPlanSchema, maxOutputTokens: 2048,
+        accept: (d) => (shape(d).total < MIN_PLAN_KCAL ? 'The suggested plan was too low in calories, so it was not shown. Try again.' : null),
+      });
+      const p = shape(r2.data);
+      res.json({ date: day, meals: p.meals, totals: p.totals, waterTip: r2.data.waterTip, note: r2.data.note, provider: r2.provider, model: r2.model, aiNote: r2.note ?? null, cached: r2.cached });
+    } catch (e) {
+      const last = e instanceof AiError ? await lastSaved(ctx.userId, 'food-plan', foodPlanSchema, { query: day }) : null;
+      if (last && shape(last.data).total >= MIN_PLAN_KCAL) {
+        const p = shape(last.data);
+        return void res.json({ date: day, meals: p.meals, totals: p.totals, waterTip: last.data.waterTip, note: last.data.note, provider: 'saved', model: 'saved', cached: true, aiNote: `${(e as Error).message} Showing your last saved plan for this day.` });
+      }
+      aiErr(e);
+    }
   }));
 
-  /** You approved the plan: each meal becomes a calendar event (replacing an earlier approved plan for that day). */
+  /**
+   * You approved the plan: each meal goes into your Food diary for that day (one place for food), with its
+   * time. Approving again for the same day replaces the earlier approved plan; food you logged yourself stays.
+   */
   r.post('/food-plan/approve', handler(async (req, res) => {
     const body = parse(z.object({ date: localDateSchema, meals: foodPlanSchema.shape.meals }), req.body);
     const ctx = await userContext(userIdOf(req));
     if (body.date < ctx.today) throw new AppError(400, 'bad_request', 'That day has passed.');
+    const date = localDateToDbDate(body.date);
     const dayStart = DateTime.fromISO(body.date, { zone: ctx.timeZone });
-    const rows = body.meals.map((m) => {
-      const start = DateTime.fromISO(`${body.date}T${m.time}`, { zone: ctx.timeZone });
-      const kcal = Math.round(m.items.reduce((a, i) => a + i.calories, 0));
-      return {
-        userId: ctx.userId, title: `${SLOT_LABEL[m.slot]} · ${m.title}`, category: 'HEALTH' as const, source: 'manual' as const, isBusy: false, timeZone: ctx.timeZone,
-        startAt: start.toJSDate(), endAt: start.plus({ minutes: m.durationMin }).toJSDate(),
-        description: `${FOOD_PLAN_MARK}\n${m.items.map((i) => `• ${i.name} (${i.quantity}) ~${Math.round(i.calories)} kcal`).join('\n')}\nAbout ${kcal} kcal, estimated.${m.why ? `\n${m.why}` : ''}`,
-      };
+    await prisma.$transaction(async (tx) => {
+      await tx.meal.deleteMany({ where: { userId: ctx.userId, date, notes: { startsWith: FOOD_PLAN_MARK } } });
+      // Plans approved before this change were put on the calendar; that day's copy is replaced here.
+      await tx.calendarEvent.deleteMany({ where: { userId: ctx.userId, source: 'manual', description: { startsWith: FOOD_PLAN_MARK }, startAt: { gte: dayStart.toJSDate(), lt: dayStart.plus({ days: 1 }).toJSDate() } } });
+      for (const m of body.meals) {
+        await tx.meal.create({
+          data: {
+            userId: ctx.userId, date, slot: m.slot, source: 'manual', notes: `${FOOD_PLAN_MARK}: ${m.title}`.slice(0, 300),
+            eatenAt: DateTime.fromISO(`${body.date}T${m.time}`, { zone: ctx.timeZone }).toJSDate(),
+            items: { create: m.items.map((i) => ({ userId: ctx.userId, name: `${i.name} (${i.quantity})`.slice(0, 100), servings: 1, calories: Math.round(i.calories), proteinG: i.proteinG, carbsG: i.carbsG, fatG: i.fatG, fibreG: 0 })) },
+          },
+        });
+      }
     });
-    await prisma.$transaction([
-      prisma.calendarEvent.deleteMany({ where: { userId: ctx.userId, source: 'manual', description: { startsWith: FOOD_PLAN_MARK }, startAt: { gte: dayStart.toJSDate(), lt: dayStart.plus({ days: 1 }).toJSDate() } } }),
-      prisma.calendarEvent.createMany({ data: rows }),
-    ]);
-    res.status(201).json({ added: rows.length });
+    res.status(201).json({ added: body.meals.length, date: body.date });
   }));
   return r;
 }
 
-const FOOD_PLAN_MARK = 'LIFEOS food plan';
-const SLOT_LABEL = { BREAKFAST: 'Breakfast', MORNING_SNACK: 'Snack', LUNCH: 'Lunch', EVENING_SNACK: 'Snack', DINNER: 'Dinner' } as const;
+export const FOOD_PLAN_MARK = 'LIFEOS food plan';
+const avg = (xs: Array<number | null>) => { const v = xs.filter((x): x is number => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };

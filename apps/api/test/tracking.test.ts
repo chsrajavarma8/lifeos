@@ -100,31 +100,6 @@ describe('body, wellness, steps and walks', () => {
     const w2 = (await c.post('/api/health/activities', { date: today(), durationMin: 60 }).expect(201)).body;
     expect(w2.caloriesEst).toBe(210);
   });
-
-  it('CSV step import: preview, reject bad rows, then import', async () => {
-    const c = await signedInUser(app);
-    const bad = 'date,steps\n2026-01-01,5000\nnot-a-date,10\n';
-    const preview = (await c.post('/api/health/steps/import', { csv: bad, dryRun: true }).expect(200)).body;
-    expect(preview).toMatchObject({ total: 2, valid: 1 });
-    expect(preview.errors[0]).toMatchObject({ line: 3 });
-    await c.post('/api/health/steps/import', { csv: bad, dryRun: false }).expect(400);
-    const good = 'Date,Steps,ActiveMinutes\n2026-01-01,5000,40\n2026-01-02,"7,000"\n';
-    const p2 = (await c.post('/api/health/steps/import', { csv: good, dryRun: true })).body;
-    expect(p2.errors).toHaveLength(1);
-    await c.post('/api/health/steps/import', { csv: 'date,steps\n2026-01-01,5000\n2026-01-02,7000\n', dryRun: false }).expect(200);
-    const rows = (await c.get('/api/health/steps?from=2026-01-01&to=2026-01-31')).body;
-    expect(rows.map((r: { source: string }) => r.source)).toEqual(['import', 'import']);
-  });
-
-  it('exports CSV with only days that have data', async () => {
-    const c = await signedInUser(app);
-    await c.post('/api/health/water', { amountMl: 300 });
-    const res = await c.get(`/api/health/export.csv?from=${ago(3)}&to=${today()}`).expect(200);
-    expect(res.headers['content-type']).toMatch(/text\/csv/);
-    const lines = res.text.trim().split('\r\n');
-    expect(lines[0]).toMatch(/^date,waterMl/);
-    expect(lines).toHaveLength(2);
-  });
 });
 
 describe('habits', () => {

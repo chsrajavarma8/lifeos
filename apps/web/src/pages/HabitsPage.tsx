@@ -18,7 +18,7 @@ interface HabitRow {
 interface Report { from: string; to: string; today: string; habits: HabitRow[] }
 
 /** Examples are only suggestions; nothing is added unless you choose it. */
-const EXAMPLES = ['Drink a glass of water after waking', 'Read 10 pages', 'Walk 20 minutes', 'Stretch for 5 minutes', 'No phone in bed', 'Plan tomorrow'];
+const EXAMPLES = ['Read 5 pages', 'Walking', 'Stretching', 'Yoga', 'Meditation', 'Sleep on time'];
 
 function HabitDialog({ habit, open, onClose, preset }: { habit: HabitRow | null; open: boolean; onClose: () => void; preset?: string }) {
   const save = useSubmit((b: unknown) => (habit ? api.patch(`/api/habits/${habit.id}`, b) : api.post('/api/habits', b)));

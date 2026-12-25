@@ -1,12 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { Transform } from 'node:stream';
 import express, { Router } from 'express';
 import helmet from 'helmet';
 import { z } from 'zod';
-import { localDateSchema } from '@lifeos/shared';
 import { prisma } from '../lib/prisma';
 import { parse } from '../lib/validate';
 import { handler } from '../lib/asyncHandler';
@@ -15,10 +10,8 @@ import { errorHandler } from '../middleware/error';
 import { userIdOf } from '../middleware/auth';
 import { randomToken, sha256 } from '../lib/crypto';
 import { env } from '../env';
-import { parseAppleHealthFile, saveDailyActivity } from '../services/appleHealth';
 import { deviceKeyPrefix, deviceSyncRouter } from '../services/deviceSync';
 
-const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 const MAX_DEVICES = 10;
 
 const newDeviceKey = () => `lfd_${randomToken(24)}`;
@@ -33,36 +26,9 @@ const deviceView = (d: DeviceRow) => ({
   lastUsedAt: iso(d.lastUsedAt), lastHealthAt: iso(d.lastHealthAt), lastCalendarAt: iso(d.lastCalendarAt), rotatedAt: iso(d.rotatedAt), createdAt: d.createdAt.toISOString(),
 });
 
-/** Apple Health import (upload), devices and their sync history, for the signed-in user. */
+/** Devices (iPhone Shortcuts) and their sync history, for the signed-in user. */
 export function deviceRouter() {
   const r = Router();
-
-  // Body: the export.zip (or export.xml) as raw bytes. ?dryRun=true previews without saving.
-  r.post('/apple-import', handler(async (req, res) => {
-    const userId = userIdOf(req);
-    const q = parse(z.object({ dryRun: z.enum(['true', 'false']).optional(), since: localDateSchema.optional() }), req.query);
-    const tmp = path.join(os.tmpdir(), `lifeos-health-${randomToken(8)}`);
-    let size = 0;
-    const counter = new Transform({ transform(chunk: Buffer, _e, cb) { size += chunk.length; cb(size > MAX_UPLOAD ? new Error('too_big') : null, chunk); } });
-    try {
-      try { await pipeline(req, counter, fs.createWriteStream(tmp)); }
-      catch (e) { throw (e as Error).message === 'too_big' ? badRequest('That file is larger than 2 GB.') : badRequest('The upload did not finish. Try again.'); }
-      if (size === 0) throw badRequest('Choose your Apple Health export file first.');
-      const head = Buffer.alloc(2);
-      const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 2, 0); fs.closeSync(fd);
-      const kind = head.toString('latin1') === 'PK' ? 'zip' : 'xml';
-      let parsed;
-      try { parsed = await parseAppleHealthFile(tmp, kind, q.since); }
-      catch (e) { throw badRequest((e as Error).message || 'Could not read that file.'); }
-      if (parsed.records === 0) throw badRequest('No steps or activity found in that file. Make sure it is the Apple Health export.');
-      const preview = { days: parsed.days.length, records: parsed.records, from: parsed.days[0]?.date ?? null, to: parsed.days.at(-1)?.date ?? null, lastDays: parsed.days.slice(-7) };
-      if (q.dryRun === 'true') { res.json({ dryRun: true, ...preview }); return; }
-      const saved = await saveDailyActivity(userId, parsed.days, 'import');
-      res.json({ dryRun: false, ...preview, ...saved });
-    } finally {
-      fs.rm(tmp, { force: true }, () => {});
-    }
-  }));
 
   r.get('/info', handler(async (req, res) => {
     const userId = userIdOf(req);
