@@ -28,6 +28,7 @@ import { googleRouter, integrationsRouter } from './routes/integrations';
 import { aiRouter, notesRouter } from './routes/ai';
 import { deviceRouter } from './routes/device';
 import { todayRouter } from './routes/today';
+import { mountPerfStats } from './lib/perfStats';
 import { clearUserCache } from './lib/memoryCache';
 import { deviceSyncRouter } from './services/deviceSync';
 import { requireAuth, userIdOf } from './middleware/auth';
@@ -45,6 +46,7 @@ export function createApp(opts: AppOptions = {}) {
   const singleUser = opts.singleUser ?? env.SINGLE_USER_MODE;
   const app = express();
   app.disable('x-powered-by');
+  mountPerfStats(app);
   const ownerKey = opts.ownerKey ?? env.OWNER_KEY;
   // Laptop: only this computer may connect. Hosted: the private-link cookie is required instead.
   if (singleUser && !ownerKey) app.use(localOnly);

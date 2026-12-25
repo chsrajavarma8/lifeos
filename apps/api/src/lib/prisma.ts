@@ -10,4 +10,8 @@ export function databaseUrl(url: string | undefined, serverless: boolean): strin
 }
 
 const url = databaseUrl(process.env.DATABASE_URL, Boolean(process.env.VERCEL));
-export const prisma = new PrismaClient({ log: ['warn', 'error'], ...(url ? { datasourceUrl: url } : {}) });
+const perf = process.env.PERF_STATS === '1' && process.env.NODE_ENV !== 'production' && !process.env.VERCEL;
+export const prisma = new PrismaClient({
+  log: perf ? [{ emit: 'event', level: 'query' }, 'warn', 'error'] : ['warn', 'error'],
+  ...(url ? { datasourceUrl: url } : {}),
+}) as PrismaClient;

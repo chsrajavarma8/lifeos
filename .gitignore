@@ -12,3 +12,4 @@ apps/web/playwright/.cache/
 .vscode/
 *.tsbuildinfo
 .data/
+perf-results/
