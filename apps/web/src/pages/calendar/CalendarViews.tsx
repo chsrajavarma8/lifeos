@@ -147,7 +147,7 @@ export function CalendarViews({ tz, today }: { tz: string; today: LocalDate }) {
             <div className="flex flex-wrap gap-2"><SourceBadge source={detail.source as Source} />{detail.calendar && <Badge>{detail.calendar}</Badge>}<Badge>{styleOf(detail).label}</Badge></div>
             {detail.location && <p className="flex items-center gap-1.5"><MapPin aria-hidden className="size-4" />{detail.location}</p>}
             {detail.description && <p className="whitespace-pre-wrap text-ink-muted">{detail.description}</p>}
-            <p className="text-xs text-ink-muted">{detail.source === 'google' ? 'This event comes from Google Calendar and is read-only here. Change it in Google Calendar; the next sync brings the change in.' : detail.kind === 'class' ? 'Classes are managed in Study.' : 'Important dates are managed in Settings.'}</p>
+            <p className="text-xs text-ink-muted">{detail.source === 'google' ? 'This event comes from Google Calendar and is read-only here. Change it in Google Calendar; the next sync brings the change in.' : detail.source === 'device' ? 'This event comes from your iPhone Calendar and is read-only here. Change it on your iPhone; the next Shortcut run brings the change in.' : detail.kind === 'class' ? 'Classes are managed in Study.' : 'Important dates are managed in Settings.'}</p>
           </div>
         )}
       </Modal>

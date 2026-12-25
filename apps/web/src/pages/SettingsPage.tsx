@@ -220,7 +220,7 @@ export function SettingsPage() {
   const prefs = useApi<Preferences>('/api/settings/preferences');
   const tabs: Array<{ key: Section; label: string }> = [
     { key: 'profile', label: 'Profile' }, { key: 'targets', label: 'Targets' }, { key: 'routine', label: 'Routine' },
-    { key: 'fitness', label: 'Health & fitness' }, { key: 'dates', label: 'Important dates' }, { key: 'look', label: 'Look & reminders' }, { key: 'ai', label: 'AI & suggestions' }, { key: 'healthdata', label: 'iPhone health data' }, { key: 'integrations', label: 'Integrations' }, { key: 'privacy', label: 'Privacy' }, { key: 'data', label: 'Data' }, { key: 'account', label: 'Account' },
+    { key: 'fitness', label: 'Health & fitness' }, { key: 'dates', label: 'Important dates' }, { key: 'look', label: 'Look & reminders' }, { key: 'ai', label: 'AI & suggestions' }, { key: 'healthdata', label: 'iPhone' }, { key: 'integrations', label: 'Integrations' }, { key: 'privacy', label: 'Privacy' }, { key: 'data', label: 'Data' }, { key: 'account', label: 'Account' },
   ];
   const [params, setParams] = useSearchParams();
   const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? 'profile';

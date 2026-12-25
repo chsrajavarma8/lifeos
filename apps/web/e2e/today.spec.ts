@@ -52,7 +52,8 @@ test('settings: AI, iPhone health data and reminders tabs', async ({ page }) => 
   await page.getByRole('tab', { name: 'AI & suggestions' }).click();
   await expect(page.getByRole('heading', { name: 'Local AI (Ollama)' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Gemini for health & food' })).toBeVisible();
-  await page.getByRole('tab', { name: 'iPhone health data' }).click();
+  await page.getByRole('tab', { name: 'iPhone' }).click();
+  await expect(page.getByRole('heading', { name: 'iPhone Calendar → LIFEOS calendar' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Option 1 · Apple Health export' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Option 2 · iPhone Shortcut/ })).toBeVisible();
   await page.getByRole('button', { name: 'Create a device key' }).click();

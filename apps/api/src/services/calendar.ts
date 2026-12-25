@@ -54,7 +54,7 @@ function expandEvent(e: CalendarEvent, userTz: string, from: LocalDate, to: Loca
   const tz = e.timeZone ?? userTz;
   const base = {
     id: e.id, kind: 'event' as const, title: e.title, category: e.category, allDay: e.allDay, source: e.source,
-    location: e.location, description: e.description, calendar, isBusy: e.isBusy, editable: e.source !== 'google',
+    location: e.location, description: e.description, calendar, isBusy: e.isBusy, editable: e.source !== 'google' && e.source !== 'device',
   };
   if (e.recurrence.length === 0) {
     const date = e.allDay && e.startDate ? dbDateToLocalDate(e.startDate) : DateTime.fromJSDate(e.startAt).setZone(userTz).toISODate()!;

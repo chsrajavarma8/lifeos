@@ -158,7 +158,7 @@ export function DashboardPage() {
       {/* Row 3: calendar today, top 3, tasks */}
       <Widget to="/calendar" title="Today in your calendar" icon={<CalendarDays className="size-4" />} tone="bg-productivity-soft text-productivity-strong" className="col-span-2"
         aside={d.agenda.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{d.agenda.length} {d.agenda.length === 1 ? 'item' : 'items'}</span> : undefined}>
-        {d.agenda.length === 0 ? <NoData hint="Nothing scheduled today. Add events in My Calendar or connect Google Calendar in Settings." /> : (
+        {d.agenda.length === 0 ? <NoData hint="Nothing scheduled today. Add events in My Calendar, or send your iPhone Calendar (Settings → iPhone)." /> : (
           <ol className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
             {d.agenda.map((a) => {
               const past = !a.allDay && a.end < nowIso;

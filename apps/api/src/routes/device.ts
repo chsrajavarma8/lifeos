@@ -18,6 +18,7 @@ import { randomToken, sha256 } from '../lib/crypto';
 import { logger } from '../lib/logger';
 import { env } from '../env';
 import { parseAppleHealthFile, saveDailyActivity } from '../services/appleHealth';
+import { saveIphoneCalendar } from '../services/iphoneCalendar';
 
 const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 
@@ -56,10 +57,13 @@ export function deviceRouter() {
     const userId = userIdOf(req);
     const lan = Object.values(os.networkInterfaces()).flat().filter((i): i is os.NetworkInterfaceInfo => Boolean(i && i.family === 'IPv4' && !i.internal)).map((i) => i.address);
     const tokens = await prisma.deviceToken.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { id: true, name: true, lastUsedAt: true, createdAt: true } });
+    const lastCal = await prisma.calendarEvent.findFirst({ where: { userId, source: 'device' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const calCount = await prisma.calendarEvent.count({ where: { userId, source: 'device' } });
     const last = await prisma.dailySteps.findFirst({ where: { userId, source: 'device' }, orderBy: { updatedAt: 'desc' }, select: { updatedAt: true, date: true, steps: true, activeEnergyKcal: true } });
     res.json({
       receiver: { enabled: Boolean(env.DEVICE_SYNC_PORT), port: env.DEVICE_SYNC_PORT ?? null, urls: env.DEVICE_SYNC_PORT ? lan.map((a) => `http://${a}:${env.DEVICE_SYNC_PORT}/device/health`) : [] },
       tokens,
+      calendar: { events: calCount, lastAt: lastCal?.createdAt.toISOString() ?? null },
       lastReceived: last && { at: last.updatedAt.toISOString(), steps: last.steps, activeEnergyKcal: last.activeEnergyKcal },
     });
   }));
@@ -103,12 +107,26 @@ export function createDeviceApp() {
   app.set('trust proxy', false);
   app.use(helmet());
   app.use(rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }));
-  app.use(express.json({ limit: '16kb' }));
-  app.post('/device/health', handler(async (req, res) => {
+  const device = async (req: express.Request) => {
     const auth = req.headers.authorization ?? '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     const row = token ? await prisma.deviceToken.findUnique({ where: { tokenHash: sha256(token) }, include: { user: { include: { profile: true } } } }) : null;
-    if (!row) throw new AppError(401, 'unauthorized', 'Unknown device token. Create one in LIFEOS → Settings → Health data.');
+    if (!row) throw new AppError(401, 'unauthorized', 'Unknown device token. Create one in LIFEOS → Settings → iPhone.');
+    return row;
+  };
+
+  // Calendar events from the iPhone's Calendar app (a month of events fits easily in 512 KB).
+  app.post('/device/calendar', express.json({ limit: '512kb' }), handler(async (req, res) => {
+    const row = await device(req);
+    const tz = row.user.profile?.timeZone ?? 'Asia/Kolkata';
+    const r = await saveIphoneCalendar(row.userId, tz, req.body);
+    await prisma.deviceToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } });
+    logger.info({ saved: r.saved, skipped: r.skipped }, 'iphone calendar received');
+    res.json({ ok: true, ...r, message: `LIFEOS saved ${r.saved} ${r.saved === 1 ? 'event' : 'events'} from ${r.from} to ${r.to}.` });
+  }));
+
+  app.post('/device/health', express.json({ limit: '16kb' }), handler(async (req, res) => {
+    const row = await device(req);
     const b = parse(devicePayload, req.body);
     const date = b.date ?? todayLocal(row.user.profile?.timeZone ?? 'Asia/Kolkata');
     await saveDailyActivity(row.userId, [{ date, steps: b.steps, kcal: b.activeEnergyKcal ?? null, km: b.distanceKm ?? null, exerciseMin: b.exerciseMin ?? null, flights: b.flights ?? null }], 'device');

@@ -251,7 +251,7 @@ export function MovesWidget({ steps, stepsTarget, kcal, km, delay }: { steps: nu
   const R = 44, C = 2 * Math.PI * R;
   return (
     <Widget to="/health?tab=walking" title="Moves" icon={<Footprints className="size-4" />} tone="bg-health-soft text-health-strong" delay={delay}>
-      {steps === null && kcal === null ? <NoData hint="Import from Apple Health or send from your iPhone (Settings → Health data)." /> : (
+      {steps === null && kcal === null ? <NoData hint="Import from Apple Health or send from your iPhone (Settings → iPhone)." /> : (
         <div className="flex items-center gap-4">
           <div className="relative size-24 shrink-0" role="img" aria-label={pct === null ? `${steps ?? 0} steps` : `${steps} of ${stepsTarget} steps, ${Math.round(pct)}%`}>
             <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>

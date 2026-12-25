@@ -94,6 +94,7 @@ export function calendarRouter() {
     const ev = await prisma.calendarEvent.findFirst({ where: { id: String(req.params.id), userId: ctx.userId } });
     if (!ev) throw notFound('Event');
     if (ev.source === 'google') throw forbidden('This event comes from Google Calendar. Edit it in Google, or approve a change from LIFEOS.');
+    if (ev.source === 'device') throw forbidden('This event comes from your iPhone Calendar. Change it on your iPhone; the next Shortcut run brings the change in.');
     const input = parse(eventUpdateSchema, req.body);
     const tz = ev.timeZone ?? ctx.timeZone;
     const cur = {
@@ -115,6 +116,7 @@ export function calendarRouter() {
     const ev = await prisma.calendarEvent.findFirst({ where: { id: String(req.params.id), userId: userIdOf(req) } });
     if (!ev) throw notFound('Event');
     if (ev.source === 'google') throw forbidden('This event comes from Google Calendar. Delete it in Google, or disconnect the calendar.');
+    if (ev.source === 'device') throw forbidden('This event comes from your iPhone Calendar. Delete it on your iPhone; the next Shortcut run removes it here.');
     await prisma.calendarEvent.delete({ where: { id: ev.id } });
     res.status(204).end();
   }));

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { DateTime } from 'luxon';
-import { Copy, FileUp, Info, KeyRound, Smartphone, Trash2 } from 'lucide-react';
+import { CalendarSync, Copy, FileUp, Info, KeyRound, Smartphone, Trash2 } from 'lucide-react';
 import { api, useApi, useApiMutation } from '../../lib/queries';
 import { ApiError } from '../../lib/api';
 import { Badge, Button, Card, ErrorState, Field, Loading, Modal, useToast } from '../../components/ui';
@@ -10,6 +10,7 @@ interface DeviceInfo {
   receiver: { enabled: boolean; port: number | null; urls: string[] };
   tokens: Array<{ id: string; name: string; lastUsedAt: string | null; createdAt: string }>;
   lastReceived: { at: string; steps: number | null; activeEnergyKcal: number | null } | null;
+  calendar: { events: number; lastAt: string | null };
 }
 
 function csrf(): string {
@@ -172,12 +173,47 @@ function ShortcutCard() {
   );
 }
 
+function CalendarShortcutCard() {
+  const info = useApi<DeviceInfo>('/api/device/info');
+  const d = info.data;
+  const url = (d?.receiver.urls[0] ?? 'http://<this-laptop-IP>:4111/device/health').replace(/\/device\/health$/, '/device/calendar');
+  return (
+    <Card title="iPhone Calendar → LIFEOS calendar" icon={<CalendarSync className="size-5" />} accent="productivity" className="lg:col-span-2"
+      info="Your iPhone's Calendar app (including any iCloud, Google or Outlook calendars on it) is sent to LIFEOS by a Shortcut. Each run replaces the iPhone events for the next 30 days, so changes and deletions on the phone come through. They are read-only here.">
+      <div className="grid gap-5 text-sm lg:grid-cols-2">
+        <div className="space-y-3">
+          <p className="text-ink-muted">Uses the same receiver and device key as steps (Option 2 above).</p>
+          {d?.receiver.enabled && d.receiver.urls.length > 0 ? <CopyLine text={url} label="calendar address" /> : <p className="rounded-xl bg-highlight-soft px-3 py-2">Turn on the phone receiver first (see Option 2).</p>}
+          <p className="text-ink-muted">
+            {d?.calendar.lastAt ? <>Last received {DateTime.fromISO(d.calendar.lastAt).toRelative()} · <b className="text-ink">{d.calendar.events}</b> iPhone {d.calendar.events === 1 ? 'event' : 'events'} in LIFEOS.</> : 'Nothing received from the iPhone Calendar yet.'}
+          </p>
+          <p className="text-xs text-ink-faint">If your phone shows your Google calendar too, don't also connect Google Calendar in Integrations, or events will appear twice.</p>
+        </div>
+        <details className="rounded-2xl bg-white/55 p-3" open>
+          <summary className="cursor-pointer font-semibold text-ink">Build the calendar Shortcut</summary>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-ink-muted">
+            <li>New Shortcut → add <b className="text-ink">Find Calendar Events</b>: <i>Start Date is in the next 30 days</i>, sort by Start Date, no limit.</li>
+            <li>Add <b className="text-ink">Repeat with Each</b> (the events). Inside it add <b className="text-ink">Dictionary</b> with keys:
+              <code className="mx-1">title</code> = Repeat Item's Title, <code className="mx-1">start</code> = Start Date, <code className="mx-1">end</code> = End Date, <code className="mx-1">allDay</code> = Is All Day, <code className="mx-1">location</code> = Location, <code className="mx-1">calendar</code> = Calendar.
+              Tap each date and set <b className="text-ink">Date Format → ISO 8601</b> (include time).</li>
+            <li>After <b className="text-ink">End Repeat</b>, add <b className="text-ink">Get Contents of URL</b> with the address on the left: Method <b className="text-ink">POST</b>, header <code>Authorization</code> = <code>Bearer</code> + space + your device key, Request Body <b className="text-ink">JSON</b> with one field <code>events</code> (type Array) = <i>Repeat Results</i>.</li>
+            <li>Run it. LIFEOS replies “LIFEOS saved … events”.</li>
+            <li><b className="text-ink">Automation</b> → Time of Day, every hour or a few times a day (or “When I open Calendar”) → run it, without asking.</li>
+          </ol>
+          <p className="mt-2 text-xs text-ink-faint">Action names can differ slightly between iOS versions. Calendar may ask once to allow Shortcuts access. Notes are not sent unless you add a <code>notes</code> key.</p>
+        </details>
+      </div>
+    </Card>
+  );
+}
+
 export function HealthDataSection() {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2">
         <AppleImportCard />
         <ShortcutCard />
+        <CalendarShortcutCard />
       </div>
       <Card title="Why not Google Fit or Google Health?" icon={<Info className="size-5" />}>
         <p className="text-sm text-ink-muted">

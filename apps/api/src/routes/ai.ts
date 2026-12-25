@@ -45,6 +45,13 @@ export function notesRouter() {
     const userId = userIdOf(req);
     const { body } = parse(z.object({ body: z.string().trim().min(3, 'Write at least a few words').max(8000) }), req.body);
     const note = await prisma.thoughtNote.create({ data: { userId, body } });
+    // On Vercel a function may be frozen once it has answered, so the write-up is done before replying.
+    // On the laptop it runs in the background and the page polls for it.
+    if (process.env.VERCEL) {
+      await processNote(userId, note.id);
+      res.status(201).json(noteJson(await prisma.thoughtNote.findUniqueOrThrow({ where: { id: note.id } })));
+      return;
+    }
     res.status(201).json(noteJson(note));
     processNote(userId, note.id).catch((e: unknown) => logger.error({ err: (e as Error).name }, 'note processing crashed'));
   }));
