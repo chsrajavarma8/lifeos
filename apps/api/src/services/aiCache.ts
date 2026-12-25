@@ -12,7 +12,7 @@ import { askJson, type AiArea, type AiResult } from './ai';
  *   →  3. one shared call to the model (identical requests at the same moment wait for the same call).
  * Results are validated by `askJson` before they are saved. Nothing is retried on failure.
  */
-export type AiKind = 'food-search' | 'meal-estimate' | 'food-plan' | 'suggestions';
+export type AiKind = 'food-search' | 'meal-estimate' | 'food-plan' | 'food-plan-week' | 'suggestions';
 
 export interface CachedResult<T> extends AiResult<T> { cached: boolean; savedAt: string }
 

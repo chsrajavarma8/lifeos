@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { addDays } from '@lifeos/shared';
 import request from 'supertest';
 import { DateTime } from 'luxon';
 import { createApp } from '../src/app';
@@ -148,6 +149,50 @@ describe('AI routing: Gemini for health and food, Ollama for the rest', () => {
     plan = { ...plan, meals: plan.meals.map((m) => ({ ...m, items: [item('Tiny', 100)] })) };
     expect((await c.post('/api/ai/food-plan', { fresh: true }).expect(503)).body.error.message).toMatch(/too low/);
     expect(calls).toBe(1);
+  });
+
+  it('week plan: 7 days in one Gemini call; approve the whole week or one day; repeat is free; low days refused', async () => {
+    const c = await signedInUser(app);
+    await c.patch('/api/settings/preferences', { diet: 'vegetarian', calorieTarget: 2000 }).expect(200);
+    await c.post('/api/calendar/events', { title: 'Private thing', date: addDays(today(), 2), startTime: '12:00', endTime: '13:00', category: 'WORK' }).expect(201);
+    await c.put('/api/integrations/gemini', { apiKey: 'AIzaSy-test-key-1234' }).expect(200);
+    await c.post('/api/ai/consent', { allow: true }).expect(200);
+    const item = (n: string, kcal: number) => ({ name: n, quantity: '1 plate', calories: kcal, proteinG: 15, carbsG: 60, fatG: 10 });
+    const dayPlan = (k: number) => ({ meals: [
+      { slot: 'LUNCH', time: '13:15', title: `Lunch ${k}`, items: [item(`Rice ${k}`, 700)] },
+      { slot: 'BREAKFAST', time: '07:30', title: `Breakfast ${k}`, items: [item(`Idli ${k}`, 400)] },
+      { slot: 'DINNER', time: '19:30', title: `Dinner ${k}`, items: [item(`Roti ${k}`, 500)] },
+    ] });
+    let week = { days: Array.from({ length: 7 }, (_, k) => dayPlan(k)), waterTip: 'Sip often.', note: 'Estimates.' };
+    let calls = 0; let sent = '';
+    setGeminiFetch((async (_u: string | URL | Request, init?: RequestInit) => { calls++; sent = String(init?.body); return json({ candidates: [{ content: { parts: [{ text: JSON.stringify(week) }] } }] }); }) as typeof fetch);
+    const r = (await c.post('/api/ai/food-plan-week', {}).expect(200)).body as { days: Array<{ date: string; meals: Array<{ time: string }>; totals: { calories: number } }> };
+    expect(calls).toBe(1);
+    expect(r.days).toHaveLength(7);
+    expect(r.days.map((d) => d.date)).toEqual(Array.from({ length: 7 }, (_, i) => addDays(today(), i)));
+    expect(r.days[0]).toMatchObject({ totals: { calories: 1600 }, meals: [{ time: '07:30' }, { time: '13:15' }, { time: '19:30' }] });
+    expect(sent).toContain('12:00-13:00');
+    expect(sent).not.toContain('Private thing');
+    // Nothing saved until approved; then all 7 days land in the diary, and approving again replaces them.
+    expect((await c.get(`/api/nutrition/day?date=${today()}`)).body.totals).toBeNull();
+    const body = { days: r.days.map((d) => ({ date: d.date, meals: d.meals })) };
+    expect((await c.post('/api/ai/food-plan-week/approve', body).expect(201)).body).toMatchObject({ added: 21, days: 7 });
+    await c.post('/api/ai/food-plan-week/approve', body).expect(201);
+    for (const d of [today(), addDays(today(), 6)]) expect((await c.get(`/api/nutrition/day?date=${d}`)).body.totals.calories).toBe(1600);
+    // One day only.
+    await c.post('/api/ai/food-plan-week/approve', { days: [{ date: addDays(today(), 3), meals: r.days[3]!.meals.slice(0, 1) }] }).expect(201);
+    expect((await c.get(`/api/nutrition/day?date=${addDays(today(), 3)}`)).body.totals.calories).toBe(400);
+    // Past days and duplicates are refused.
+    await c.post('/api/ai/food-plan-week/approve', { days: [{ date: addDays(today(), -1), meals: [] }] }).expect(400);
+    await c.post('/api/ai/food-plan-week/approve', { days: [{ date: today(), meals: [] }, { date: today(), meals: [] }] }).expect(400);
+    // Same week again: from the saved answer, no new call.
+    expect((await c.post('/api/ai/food-plan-week', {}).expect(200)).body).toMatchObject({ cached: true });
+    expect(calls).toBe(1);
+    // A day under 1200 kcal: the whole answer is refused, not shown.
+    week = { ...week, days: week.days.map((d, k) => (k === 4 ? { meals: d.meals.map((m) => ({ ...m, items: [item('Tiny', 100)] })) } : d)) };
+    expect((await c.post('/api/ai/food-plan-week', { fresh: true }).expect(503)).body.error.message).toMatch(/too low/);
+    // Not more than 7 days ahead.
+    await c.post('/api/ai/food-plan-week', { start: addDays(today(), 9) }).expect(400);
   });
 
   it('rejects an invalid model answer instead of trusting it', async () => {

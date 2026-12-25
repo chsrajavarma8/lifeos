@@ -24,7 +24,7 @@ export async function testGeminiKey(apiKey: string): Promise<{ ok: boolean; mess
   return { ok: false, message: `Gemini returned an error (${res.status}). Try again later.` };
 }
 
-export class GeminiError extends Error { constructor(message: string, public status = 0) { super(message); } }
+export class GeminiError extends Error { constructor(message: string, public status = 0, public reason?: 'max_tokens') { super(message); } }
 
 /**
  * One generateContent call (POST /v1beta/models/{model}:generateContent). The instructions are sent as the
@@ -36,8 +36,34 @@ export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
 /** Calls made since start (tests and the cost report read this). */
 export const geminiStats = { calls: 0 };
 
+/**
+ * Thinking counts toward maxOutputTokens (Gemini docs), and Gemini 3 Flash thinks at "medium" by default, which
+ * can use up the whole limit before any answer is written. These are structured answers, so ask for little thinking:
+ * Gemini 3+ takes thinkingLevel ("low" is supported by every Gemini 3 model); 2.5 Flash takes thinkingBudget (0 = off).
+ */
+export function thinkingConfigFor(model: string): Record<string, unknown> | undefined {
+  const m = model.toLowerCase().replace(/^models\//, '');
+  if (/^gemini-([3-9]|\d{2,})/.test(m)) return { thinkingLevel: 'low' };
+  if (/^gemini-2\.5-flash(?!-lite)/.test(m)) return { thinkingBudget: 0 };
+  return undefined;
+}
+
+/** When the answer is cut off at the length limit, ask once more with double the room (one retry, never more). */
+export const MAX_OUTPUT_TOKENS_CAP = 16384;
+
 export async function geminiGenerate(apiKey: string, model: string, instructions: string, input: string, opts: { json?: boolean; temperature?: number; maxOutputTokens?: number } = {}): Promise<string> {
+  const limit = opts.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+  try {
+    return await generateOnce(apiKey, model, instructions, input, { ...opts, maxOutputTokens: limit });
+  } catch (e) {
+    if (!(e instanceof GeminiError) || e.reason !== 'max_tokens' || limit >= MAX_OUTPUT_TOKENS_CAP) throw e;
+    return generateOnce(apiKey, model, instructions, input, { ...opts, maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS_CAP, limit * 2) });
+  }
+}
+
+async function generateOnce(apiKey: string, model: string, instructions: string, input: string, opts: { json?: boolean; temperature?: number; maxOutputTokens: number }): Promise<string> {
   geminiStats.calls++;
+  const thinkingConfig = thinkingConfigFor(model);
   let res: Response;
   try {
     res = await fetcher(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
@@ -45,7 +71,7 @@ export async function geminiGenerate(apiKey: string, model: string, instructions
       headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: instructions }, { text: input }] }],
-        generationConfig: { temperature: opts.temperature ?? 0.3, maxOutputTokens: opts.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS, ...(opts.json ? { responseMimeType: 'application/json' } : {}) },
+        generationConfig: { temperature: opts.temperature ?? 0.3, maxOutputTokens: opts.maxOutputTokens, ...(opts.json ? { responseMimeType: 'application/json' } : {}), ...(thinkingConfig ? { thinkingConfig } : {}) },
       }),
       signal: AbortSignal.timeout(60_000),
     });
@@ -58,6 +84,6 @@ export async function geminiGenerate(apiKey: string, model: string, instructions
   if (!res.ok) throw new GeminiError(`Gemini returned an error (${res.status}).`, res.status);
   const j = (await res.json()) as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>; promptFeedback?: { blockReason?: string } };
   if (j.promptFeedback?.blockReason) throw new GeminiError('Gemini declined to answer that request.');
-  if (j.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new GeminiError('Gemini\'s answer was cut off at the length limit. Try a shorter request.');
+  if (j.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new GeminiError('Gemini\'s answer was cut off at the length limit. Try a shorter request.', undefined, 'max_tokens');
   return (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
 }

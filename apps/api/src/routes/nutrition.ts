@@ -103,7 +103,7 @@ export function nutritionRouter() {
     if (!more && (staticHits.length || own.length || saved.length)) return void res.json({ ...base, ai: [], source: 'local' });
     try {
       const r2 = await cachedAsk({
-        userId, area: 'food', kind: 'food-search', query: q, keyParts: [q], ttlDays: 365, maxOutputTokens: 900,
+        userId, area: 'food', kind: 'food-search', query: q, keyParts: [q], ttlDays: 365, maxOutputTokens: 1024,
         task: 'List up to 8 common Indian dishes or foods matching this search, one typical serving each, approximate nutrition. mealType is breakfast, lunch, dinner or snack.',
         input: q, schema: foodSearchSchema,
       });

@@ -139,5 +139,19 @@ export const foodPlanSchema = z.object({
   note: z.string().max(300),
 });
 export type FoodPlan = z.infer<typeof foodPlanSchema>;
+/** A week in one answer: compact meals (no reasons or durations) to keep the reply small. */
+export const weekPlanSchema = z.object({
+  days: z.array(z.object({
+    meals: z.array(z.object({
+      slot: z.enum(['BREAKFAST', 'MORNING_SNACK', 'LUNCH', 'EVENING_SNACK', 'DINNER']),
+      time: hhmm,
+      title: z.string().min(1).max(60),
+      items: z.array(mealEstimateSchema.shape.items.element).min(1).max(5),
+    })).min(2).max(6),
+  })).length(7),
+  waterTip: z.string().max(200),
+  note: z.string().max(300),
+});
+export type WeekPlan = z.infer<typeof weekPlanSchema>;
 /** Calorie floor: plans below this are refused instead of shown (no extreme targets). */
 export const MIN_PLAN_KCAL = 1200;
