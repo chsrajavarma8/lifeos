@@ -214,7 +214,7 @@ describe('iPhone Calendar via Shortcut', () => {
     const dev = createDeviceApp();
     const d0 = today();
     const d1 = DateTime.fromISO(d0).plus({ days: 1 }).toISODate()!;
-    const send = (body: unknown) => request(dev).post('/device/calendar').set('Authorization', `Bearer ${t.token}`).send(body);
+    const send = (body: object) => request(dev).post('/device/calendar').set('Authorization', `Bearer ${t.token}`).send(body);
     await request(dev).post('/device/calendar').send({ events: [] }).expect(401);
     // My own LIFEOS event must survive every sync.
     await c.post('/api/calendar/events', { title: 'Mine', date: d0, startTime: '08:00', endTime: '09:00' }).expect(201);

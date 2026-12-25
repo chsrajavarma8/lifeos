@@ -5,7 +5,9 @@ const bool = z
   .transform((v) => v === 'true' || v === '1');
 
 const schema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // On Vercel (VERCEL_ENV is set at runtime) production is the default, so NODE_ENV need not be set there;
+  // setting NODE_ENV=production in Vercel would also make npm skip the build tools.
+  NODE_ENV: z.enum(['development', 'test', 'production']).default(process.env.VERCEL_ENV ? 'production' : 'development'),
   PORT: z.coerce.number().int().positive().default(4000),
   /** Interface to listen on. 127.0.0.1 keeps the app reachable from this computer only. */
   HOST: z.string().default('127.0.0.1'),
