@@ -5,7 +5,7 @@ import { CalendarDays, ExternalLink, KeyRound, Link2, RefreshCw, Sparkles, Unplu
 import { EVENT_CATEGORIES } from '@lifeos/shared';
 import { api, formValues, useApi, useApiMutation, useSubmit } from '../../lib/queries';
 import { CATEGORY_STYLE } from '../../lib/calendarStyle';
-import { Badge, Button, Card, ErrorState, Field, FormFooter, Loading, useToast } from '../../components/ui';
+import { Badge, Button, Card, ErrorState, Field, FormFooter, Loading, useToast, Select } from '../../components/ui';
 
 interface KeyStatus { configured: boolean; source: 'settings' | 'env' | null; hint: string | null }
 interface Integrations { gemini: KeyStatus & { model: string }; google: KeyStatus & { clientId: string | null; redirectUri: string } }
@@ -110,10 +110,10 @@ function GoogleCard({ i, onSaved }: { i: Integrations; onSaved: () => void }) {
                         <span aria-hidden className="size-3 rounded-full" style={{ background: c.colorHex ?? '#94a3b8' }} />
                         <span className="font-medium">{c.summary}</span>{c.primary && <Badge>Primary</Badge>}
                       </label>
-                      <select aria-label={`Category for ${c.summary}`} className="h-9 rounded-lg border border-line bg-white/80 px-2 text-sm" value={c.category}
+                      <Select aria-label={`Category for ${c.summary}`} className="h-9 rounded-lg border border-line bg-white/80 px-2 text-sm" value={c.category}
                         onChange={(e) => patch.mutate({ id: c.id, category: e.target.value }, { onSuccess: refresh })}>
                         {EVENT_CATEGORIES.map((k) => <option key={k} value={k}>{CATEGORY_STYLE[k]?.label ?? k}</option>)}
-                      </select>
+                      </Select>
                     </li>
                   ))}</ul>
                 </fieldset>

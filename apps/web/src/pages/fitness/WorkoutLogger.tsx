@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Timer, Trash2, Trophy, X } from 'lucide-react';
 import { api, useApi, useApiMutation } from '../../lib/queries';
-import { Button, Card, ErrorState, Field, Loading, useToast } from '../../components/ui';
+import { Button, Card, ErrorState, Field, Loading, useToast, Select } from '../../components/ui';
 import { cx } from '../../components/ui/cx';
 import { secs, type Exercise, type WorkoutDetail, type WorkoutSet } from './types';
 
@@ -120,10 +120,10 @@ export function WorkoutLogger({ id, onClose }: { id: string; onClose: () => void
         <>
           <div className="mt-5 flex items-end gap-2 border-t border-line pt-4">
             <Field label="Add exercise" className="flex-1">
-              <select value={adding} onChange={(e) => setAdding(e.target.value)}>
+              <Select value={adding} onChange={(e) => setAdding(e.target.value)}>
                 <option value="">Choose…</option>
                 {(lib.data ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-              </select>
+              </Select>
             </Field>
             <Button variant="secondary" disabled={!adding} onClick={() => { void add(adding); setAdding(''); }}>Add</Button>
           </div>

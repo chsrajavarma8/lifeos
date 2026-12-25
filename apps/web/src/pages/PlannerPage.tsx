@@ -11,7 +11,7 @@ import { useMe } from '../lib/auth';
 import type { Occurrence, PlanBlock, Proposal, Task, TaskStatus } from '../lib/types';
 import { BLOCK_LABEL, BLOCK_STYLE, CATEGORY_STYLE } from '../lib/calendarStyle';
 import { minutes as fmtMin } from '../lib/format';
-import { Badge, Button, Card, Empty, ErrorState, Field, FormFooter, Loading, Modal, PageHeader, Ring, SourceBadge, useToast } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorState, Field, FormFooter, Loading, Modal, PageHeader, Ring, SourceBadge, useToast, Select } from '../components/ui';
 import { cx } from '../components/ui/cx';
 import { MissedTaskDialog, ProposalDialog, TaskDialog } from '../components/planner/PlannerDialogs';
 
@@ -80,7 +80,7 @@ function BlockDialog({ block, date, onClose }: { block: (PlanBlock & { startMin:
           <Field label="Length (minutes)" error={save.fields.durationMin}><input name="durationMin" type="number" min={5} step={5} defaultValue={block ? block.endMin - block.startMin : 30} required /></Field>
         </div>
         {!block && (
-          <Field label="Type"><select name="kind" defaultValue="STUDY">{['STUDY', 'WORK', 'FITNESS', 'MEAL', 'BREAK', 'PERSONAL', 'TASK'].map((k) => <option key={k} value={k}>{BLOCK_LABEL[k]}</option>)}</select></Field>
+          <Field label="Type"><Select name="kind" defaultValue="STUDY">{['STUDY', 'WORK', 'FITNESS', 'MEAL', 'BREAK', 'PERSONAL', 'TASK'].map((k) => <option key={k} value={k}>{BLOCK_LABEL[k]}</option>)}</Select></Field>
         )}
         <div className="flex items-center justify-between">
           {block ? <Button variant="ghost" onClick={async () => { await del.mutateAsync(undefined); toast('Block removed'); onClose(); }}><Trash2 aria-hidden className="size-4" />Remove</Button> : <span />}
@@ -185,9 +185,11 @@ function TaskRow({ t, onEdit }: { t: Task; onEdit: () => void }) {
       </div>
       <SourceBadge source={t.source} />
       <label className="sr-only" htmlFor={`st-${t.id}`}>Status of {t.title}</label>
-      <select id={`st-${t.id}`} value={t.status} onChange={(e) => update.mutate({ status: e.target.value })} className="hidden rounded-lg border border-line bg-white px-2 py-1 text-xs sm:block">
-        {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
+      <span className="hidden sm:inline-flex">
+        <Select id={`st-${t.id}`} value={t.status} onChange={(e) => update.mutate({ status: e.target.value })} className="h-8 rounded-lg border border-line bg-white px-2 text-xs font-medium text-ink">
+          {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </Select>
+      </span>
       <button type="button" onClick={onEdit} aria-label={`Edit ${t.title}`} className="rounded-lg p-1.5 text-ink-muted hover:bg-white hover:text-ink"><Edit3 aria-hidden className="size-4" /></button>
       <button type="button" aria-label={`Delete ${t.title}`} className="rounded-lg p-1.5 text-ink-muted hover:bg-danger-soft hover:text-danger"
         onClick={async () => { await del.mutateAsync(undefined); toast('Task deleted'); }}>

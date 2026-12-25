@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bot, Cpu, Lightbulb, RefreshCw, Sparkles } from 'lucide-react';
 import { api, useApi, useApiMutation } from '../../lib/queries';
-import { Badge, Button, Card, ErrorState, Loading, Toggle, useToast } from '../../components/ui';
+import { Badge, Button, Card, ErrorState, Loading, Toggle, useToast, Select } from '../../components/ui';
 
 interface AiStatus {
   hosted?: boolean;
@@ -79,10 +79,10 @@ export function AiSection() {
           </p>
           {ollama.models.length > 0 && (
             <label className="block text-sm font-semibold text-ink">Model
-              <select className="mt-1 block w-full" value={ollama.model ?? ''} disabled={setModel.isPending}
+              <Select className="mt-1 block w-full" value={ollama.model ?? ''} disabled={setModel.isPending}
                 onChange={(e) => setModel.mutate(e.target.value, { onSuccess: () => toast(`Using ${e.target.value}`), onError: (err) => toast(err.message) })}>
                 {ollama.models.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
+              </Select>
             </label>
           )}
           {!ollama.running && (

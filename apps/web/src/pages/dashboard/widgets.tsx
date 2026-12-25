@@ -731,3 +731,85 @@ export function TimetableWidget({ items, timeZone, className }: { items: DashTim
     </Widget>
   );
 }
+
+// ── Streak: days in a row with at least one activity done, with a living flame ──
+
+export interface DashStreak {
+  before: number; longest: number; todayDone: boolean;
+  last7: Array<{ date: string; done: boolean }>;
+  activities: Array<{ id: string; name: string; before: number; longest: number; dueToday: boolean }>;
+}
+
+/** A flame drawn in SVG. Lit: it flickers (transform only), glows and sends up embers. Out: grey and still. */
+function Flame({ lit, size = 64, burst = 0 }: { lit: boolean; size?: number; burst?: number }) {
+  return (
+    <svg key={burst} aria-hidden viewBox="0 0 64 80" width={size} height={size * 1.25} className={cx('shrink-0 overflow-visible', lit && burst > 0 && 'flame-burst')}>
+      <defs>
+        <linearGradient id="flame-out" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stopColor={lit ? '#dc2626' : '#94a3b8'} /><stop offset="0.6" stopColor={lit ? '#f97316' : '#cbd5e1'} /><stop offset="1" stopColor={lit ? '#fb923c' : '#e2e8f0'} /></linearGradient>
+        <linearGradient id="flame-in" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stopColor={lit ? '#f59e0b' : '#e2e8f0'} /><stop offset="1" stopColor={lit ? '#fde68a' : '#f8fafc'} /></linearGradient>
+        <radialGradient id="flame-glow"><stop offset="0" stopColor="#fb923c" stopOpacity="0.55" /><stop offset="1" stopColor="#fb923c" stopOpacity="0" /></radialGradient>
+      </defs>
+      {lit && <ellipse cx="32" cy="56" rx="30" ry="24" fill="url(#flame-glow)" className="flame-glow" />}
+      <g className={lit ? 'flame-outer' : undefined}>
+        <path d="M32 4 C36 18 52 26 52 48 C52 64 43 74 32 74 C21 74 12 64 12 48 C12 36 19 30 22 22 C24 30 27 33 30 34 C28 22 30 12 32 4 Z" fill="url(#flame-out)" />
+      </g>
+      <g className={lit ? 'flame-inner' : undefined}>
+        <path d="M32 34 C35 42 42 47 42 57 C42 66 37 71 32 71 C27 71 22 66 22 57 C22 51 25 48 27 44 C28 49 30 50 31 50 C30 44 30 39 32 34 Z" fill="url(#flame-in)" />
+      </g>
+      {lit && [0, 1, 2].map((i) => <circle key={i} cx={24 + i * 8} cy="20" r="1.6" fill="#fdba74" className="flame-ember" style={{ animationDelay: `${i * 0.7}s` }} />)}
+    </svg>
+  );
+}
+
+const MiniFlame = ({ lit }: { lit: boolean }) => (
+  <svg aria-hidden viewBox="0 0 64 80" className="h-5 w-4">
+    <path d="M32 4 C36 18 52 26 52 48 C52 64 43 74 32 74 C21 74 12 64 12 48 C12 36 19 30 22 22 C24 30 27 33 30 34 C28 22 30 12 32 4 Z" fill={lit ? '#f97316' : '#cbd5e1'} />
+    {lit && <path d="M32 34 C35 42 42 47 42 57 C42 66 37 71 32 71 C27 71 22 66 22 57 C22 51 25 48 27 44 C28 49 30 50 31 50 C30 44 30 39 32 34 Z" fill="#fde68a" />}
+  </svg>
+);
+
+export function StreakWidget({ date, streak, checklist, reading }: { date: string; streak: DashStreak; checklist: DashCheck[]; reading: DashReading | null }) {
+  const saver = useTodaySaver();
+  // Today counts the moment you tick something (from the same instant state as the cards).
+  const ticked = new Set(checklist.filter((h) => saver.habit(date, h.id, { done: h.done }).done).map((h) => h.id));
+  const readingDone = reading ? saver.habit(date, reading.id, { count: reading.pages }).count >= reading.target : false;
+  const today = ticked.size > 0 || readingDone;
+  const current = streak.before + (today ? 1 : 0);
+  const best = Math.max(streak.longest, current);
+  const lit = current > 0;
+  const days = streak.last7.map((d) => (d.date === date ? { ...d, done: today } : d));
+  const acts = streak.activities.map((a) => ({ ...a, now: a.before + (ticked.has(a.id) && a.dueToday ? 1 : 0) })).sort((a, b) => b.now - a.now).slice(0, 3);
+  return (
+    <Widget to="/habits" title="Streak" icon={<Flame lit={lit} size={14} />} tone="bg-[#ffedd5] text-[#c2410c]"
+      aside={best > 0 ? <span className="text-xs tabular-nums text-ink-muted">Best {best} {best === 1 ? 'day' : 'days'}</span> : undefined}>
+      <div className="flex items-center gap-3">
+        <Flame lit={lit} burst={today ? 1 : 0} />
+        <div className="min-w-0" aria-live="polite">
+          <p><span className={cx('text-4xl font-extrabold tabular-nums', lit ? 'text-[#c2410c]' : 'text-ink-muted')}>{current}</span><span className="ml-1 text-ink-muted">{current === 1 ? 'day' : 'days'} in a row</span></p>
+          <p className="text-xs text-ink-muted">
+            {today ? 'Today counts. Keep it going tomorrow.' : streak.before > 0 ? 'Tick one activity today to keep your streak.' : 'Tick one activity today to start a streak.'}
+          </p>
+        </div>
+      </div>
+      <ol className="mt-2 flex justify-between gap-1" aria-label="Last 7 days">
+        {days.map((d) => (
+          <li key={d.date} className="flex flex-col items-center gap-0.5 text-[10px] text-ink-faint">
+            <MiniFlame lit={d.done} />
+            <span>{d.date === date ? 'Today' : DateTime.fromISO(d.date).toFormat('ccccc')}</span>
+            <span className="sr-only">{d.done ? 'done' : 'missed'}</span>
+          </li>
+        ))}
+      </ol>
+      {acts.length > 0 && (
+        <ul className="mt-2 space-y-1 border-t border-white/70 pt-2">
+          {acts.map((a) => (
+            <li key={a.id} className="flex items-center gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate text-ink" title={a.name}>{a.name}</span>
+              <span className="flex shrink-0 items-center gap-0.5 font-semibold tabular-nums text-[#c2410c]"><MiniFlame lit={a.now > 0} />{a.now}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  );
+}

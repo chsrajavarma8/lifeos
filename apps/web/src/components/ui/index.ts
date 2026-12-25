@@ -15,3 +15,4 @@ export * from './Toast';
 export * from './FormFooter';
 export * from './RangePicker';
 export * from './Dropdown';
+export * from './Select';

@@ -7,7 +7,7 @@ import { minutes, num } from '../../lib/format';
 import { rangeDates, series, useRange } from '../../lib/range';
 import type { Overview } from './types';
 import type { Preferences, Source } from '../../lib/types';
-import { Button, Card, Empty, ErrorState, Field, FormFooter, Loading, RangePicker, SourceBadge, Stat, Badge, useToast } from '../../components/ui';
+import { Button, Card, Empty, ErrorState, Field, FormFooter, Loading, RangePicker, SourceBadge, Stat, Badge, useToast, Select } from '../../components/ui';
 import { TrendChart } from '../../components/charts/TrendChart';
 
 interface Activity { id: string; date: string; type: string; startedAt: string; durationMin: number; distanceKm: number | null; steps: number | null; caloriesEst: number | null; notes: string | null; source: Source }
@@ -54,7 +54,7 @@ export function WalkingTab({ today }: { today: string }) {
             if (await walk.submit(formValues(f))) { f.reset(); toast('Activity saved'); }
           }}>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <Field label="Type"><select name="type" defaultValue="WALK"><option value="WALK">Walk</option><option value="RUN">Run</option><option value="CYCLE">Cycle</option><option value="SWIM">Swim</option><option value="SPORT">Sport</option><option value="OTHER">Other</option></select></Field>
+              <Field label="Type"><Select name="type" defaultValue="WALK"><option value="WALK">Walk</option><option value="RUN">Run</option><option value="CYCLE">Cycle</option><option value="SWIM">Swim</option><option value="SPORT">Sport</option><option value="OTHER">Other</option></Select></Field>
               <Field label="Date" error={walk.fields.date}><input name="date" type="date" defaultValue={today} max={today} /></Field>
               <Field label="Start" optional><input name="startTime" type="time" /></Field>
               <Field label="Duration (min)" error={walk.fields.durationMin}><input name="durationMin" type="number" min={1} max={1440} required data-type="number" /></Field>

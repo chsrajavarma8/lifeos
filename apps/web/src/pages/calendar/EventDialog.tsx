@@ -5,7 +5,7 @@ import { buildRRule, parseRecurrence, EVENT_CATEGORIES, type Freq } from '@lifeo
 import { api, formValues, useApi, useApiMutation, useSubmit } from '../../lib/queries';
 import { CATEGORY_STYLE } from '../../lib/calendarStyle';
 import { WEEKDAYS } from '../../lib/constants';
-import { Button, CheckboxGroup, ErrorState, Field, FormFooter, Loading, Modal, Toggle, useToast } from '../../components/ui';
+import { Button, CheckboxGroup, ErrorState, Field, FormFooter, Loading, Modal, Toggle, useToast, Select } from '../../components/ui';
 
 interface RawEvent {
   id: string; title: string; description: string | null; location: string | null; category: string; allDay: boolean;
@@ -53,7 +53,7 @@ function EventForm({ ev, defaultDate, defaultTime, tz, onClose }: { ev: RawEvent
       <form noValidate onSubmit={onSubmit} className="space-y-4">
         <Field label="Title" error={save.fields.title}><input name="title" defaultValue={ev?.title ?? ''} required maxLength={200} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Category"><select name="category" defaultValue={ev?.category ?? 'PERSONAL'}>{EVENT_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_STYLE[c]!.label}</option>)}</select></Field>
+          <Field label="Category"><Select name="category" defaultValue={ev?.category ?? 'PERSONAL'}>{EVENT_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_STYLE[c]!.label}</option>)}</Select></Field>
           <div className="flex items-end pb-2"><Toggle label="All day" checked={allDay} onChange={setAllDay} /></div>
           <Field label={allDay ? 'First day' : 'Date'} error={save.fields.date}><input name="date" type="date" defaultValue={startDate} required /></Field>
           {allDay ? (
@@ -64,8 +64,8 @@ function EventForm({ ev, defaultDate, defaultTime, tz, onClose }: { ev: RawEvent
               <Field label="Ends" hint="Earlier than start = next day."><input name="endTime" type="time" defaultValue={end?.toFormat('HH:mm') ?? t1} /></Field>
             </div>
           )}
-          <Field label="Repeats"><select value={freq} onChange={(e) => setFreq(e.target.value as Freq | '')}>
-            <option value="">Does not repeat</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option></select></Field>
+          <Field label="Repeats"><Select value={freq} onChange={(e) => setFreq(e.target.value as Freq | '')}>
+            <option value="">Does not repeat</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option></Select></Field>
           {freq && <Field label="Repeat until" optional><input name="until" type="date" defaultValue={rec?.until ?? ''} /></Field>}
           {freq && <Field label="Every" hint="1 = every time, 2 = every other"><input name="interval" type="number" min={1} max={30} defaultValue={rec?.interval ?? 1} /></Field>}
         </div>

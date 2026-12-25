@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { MEAL_SLOTS, addDays, bmi, isPausedOn, isScheduledOn, localDateSchema, localDateToDbDate, sumNutrients } from '@lifeos/shared';
+import { MEAL_SLOTS, addDays, bmi, dbDateToLocalDate, habitStreaks, isPausedOn, isScheduledOn, localDateSchema, localDateToDbDate, sumNutrients } from '@lifeos/shared';
 import { prisma } from '../lib/prisma';
 import { parse } from '../lib/validate';
 import { handler } from '../lib/asyncHandler';
@@ -22,11 +22,47 @@ export const isReadingHabit = (h: { name: string; targetCount: number }) => /^re
  * weather. Cached per user (stale-while-revalidate) and cleared for that user whenever they change something.
  * No AI is called here.
  */
+const STREAK_WINDOW_DAYS = 400;
+
+/**
+ * Day streak: days in a row on which you completed at least one activity (or your reading goal). Today doesn't
+ * break it while it's still today. `before` is the run up to yesterday; the page adds today as you tick, at once.
+ * Also each activity's own streak (scheduled days only, pauses skipped) for the top three.
+ */
+function streakOf(day: string, habits: Array<Parameters<typeof scheduleOf>[0] & { name: string }>, logs: Array<{ habitId: string; date: Date }>) {
+  const byHabit = new Map<string, Set<string>>();
+  const days = new Set<string>();
+  for (const l of logs) {
+    const d = dbDateToLocalDate(l.date);
+    days.add(d);
+    const set = byHabit.get(l.habitId) ?? new Set<string>();
+    set.add(d);
+    byHabit.set(l.habitId, set);
+  }
+  let before = 0;
+  for (let d = addDays(day, -1); days.has(d); d = addDays(d, -1)) before++;
+  let longest = 0, run = 0;
+  for (let d = addDays(day, -STREAK_WINDOW_DAYS); d <= day; d = addDays(d, 1)) { run = days.has(d) ? run + 1 : 0; longest = Math.max(longest, run); }
+  const oldest = addDays(day, -STREAK_WINDOW_DAYS);
+  const activities = habits.map((h) => {
+    const sched = scheduleOf(h);
+    const window = { ...sched, startDate: sched.startDate < oldest ? oldest : sched.startDate };
+    const done = byHabit.get(h.id) ?? new Set<string>();
+    const doneBefore = [...done].filter((d) => d !== day);
+    return { id: h.id, name: h.name, before: habitStreaks(window, doneBefore, day).current, longest: habitStreaks(window, done, day).longest, dueToday: isScheduledOn(day, sched) && !isPausedOn(day, sched.pauses) };
+  }).filter((a) => a.before > 0 || a.longest > 0).sort((a, b) => b.before - a.before || b.longest - a.longest).slice(0, 5);
+  return {
+    before, longest, todayDone: days.has(day),
+    last7: Array.from({ length: 7 }, (_, i) => { const d = addDays(day, i - 6); return { date: d, done: days.has(d) }; }),
+    activities,
+  };
+}
+
 export async function buildDashboard(userId: string, date?: string) {
   const ctx = await userContext(userId);
   const day = date ?? ctx.today;
   const dbd = localDateToDbDate(day);
-  const [profile, prefs, meals, water, habits, week, walks, tasks, weight, events, classes, important] = await Promise.all([
+  const [profile, prefs, meals, water, habits, week, walks, tasks, weight, events, classes, important, doneLogs] = await Promise.all([
     prisma.profile.findUnique({ where: { userId }, select: { name: true, heightCm: true, age: true } }),
     prisma.preferences.findUnique({ where: { userId }, select: { waterTargetMl: true, glassSizeMl: true, calorieTarget: true, proteinTargetG: true, stepsTarget: true } }),
     prisma.meal.findMany({ where: { userId, date: dbd }, include: { items: { select: { id: true, name: true, calories: true, proteinG: true, carbsG: true, fatG: true, fibreG: true } } }, orderBy: [{ eatenAt: 'asc' }, { createdAt: 'asc' }] }),
@@ -41,6 +77,8 @@ export async function buildDashboard(userId: string, date?: string) {
     eventsInRange(userId, ctx.timeZone, day, day),
     classesInRange(userId, ctx.timeZone, day, day),
     importantDatesInRange(userId, ctx.timeZone, day, day),
+    // Streaks: completed activity days in the last 400 days (one query, bounded).
+    prisma.habitLog.findMany({ where: { userId, completed: true, date: { gte: localDateToDbDate(addDays(day, -STREAK_WINDOW_DAYS)), lte: dbd } }, select: { habitId: true, date: true } }),
   ]);
   const timetable = [...important, ...events, ...classes]
     .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start))
@@ -87,6 +125,7 @@ export async function buildDashboard(userId: string, date?: string) {
       weekWaterMl: week.map((d) => ({ date: d.date, ml: d.waterMl })),
     },
     timetable,
+    streak: streakOf(day, habits, doneLogs),
     weather,
   };
 }

@@ -121,7 +121,8 @@ test('settings: AI, iPhone health data and reminders tabs', async ({ page }) => 
   await expect(page.getByText('Raja iPhone can no longer send data')).toBeVisible();
   expect((await page.request.post('/api/device/health', { headers: { Authorization: `Bearer ${key}` }, data: { steps: 1 } })).status()).toBe(401);
   await page.getByRole('tab', { name: 'Look & reminders' }).click();
-  await page.getByLabel('Remind me before calendar events').selectOption('15');
+  await page.getByLabel('Remind me before calendar events').click();
+  await page.getByRole('option', { name: '15 minutes before' }).click();
   await page.getByLabel('Animations').uncheck();
   await page.getByRole('button', { name: 'Save' }).first().click();
   await expect(page.getByText('Settings saved')).toBeVisible();

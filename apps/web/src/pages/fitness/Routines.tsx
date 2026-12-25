@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { api, useApi, useApiMutation, useSubmit } from '../../lib/queries';
 import { WEEKDAYS } from '../../lib/constants';
-import { Button, Card, Empty, Field, FormFooter, Loading, Modal, useToast } from '../../components/ui';
+import { Button, Card, Empty, Field, FormFooter, Loading, Modal, useToast, Select } from '../../components/ui';
 import { secs, type Exercise, type Routine } from './types';
 
 interface Row { exerciseId: string; targetSets: number | null; targetReps: number | null; targetWeightKg: number | null; targetDurationSec: number | null; restSec: number | null }
@@ -59,7 +59,7 @@ function RoutineDialog({ routine, onClose }: { routine: Routine | null; onClose:
         })}</ol>
         <div className="flex items-end gap-2">
           <Field label="Add exercise" className="flex-1">
-            <select value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Choose…</option>{(lib.data ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+            <Select value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Choose…</option>{(lib.data ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>
           </Field>
           <Button variant="secondary" disabled={!pick} onClick={() => { setRows((rs) => [...rs, { exerciseId: pick, targetSets: 3, targetReps: 10, targetWeightKg: null, targetDurationSec: null, restSec: 60 }]); setPick(''); }}>Add</Button>
         </div>

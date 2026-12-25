@@ -6,7 +6,7 @@ import { api, formValues, useApi, useSubmit } from '../../lib/queries';
 import type { Proposal, Task } from '../../lib/types';
 import { BLOCK_LABEL, BLOCK_STYLE } from '../../lib/calendarStyle';
 import { minutes } from '../../lib/format';
-import { Badge, Button, ErrorState, Field, FormFooter, InfoTip, Loading, Modal, useToast } from '../ui';
+import { Badge, Button, ErrorState, Field, FormFooter, InfoTip, Loading, Modal, useToast, Select } from '../ui';
 import { cx } from '../ui/cx';
 
 /** Create or edit a task. */
@@ -28,9 +28,9 @@ export function TaskDialog({ open, onClose, task, defaultDate }: { open: boolean
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Day" optional error={s.fields.date} hint="Leave empty for an undated to-do."><input name="date" type="date" defaultValue={task?.date ?? defaultDate ?? ''} /></Field>
           <Field label="Estimate (minutes)" optional error={s.fields.estimateMin}><input name="estimateMin" type="number" min={5} max={720} step={5} defaultValue={task?.estimateMin ?? ''} /></Field>
-          <Field label="Priority"><select name="priority" data-type="number" defaultValue={task?.priority ?? 2}><option value={1}>High</option><option value={2}>Medium</option><option value={3}>Low</option></select></Field>
-          <Field label="Top priority slot" optional hint="Up to three per day."><select name="topRank" data-type="number" defaultValue={task?.topRank ?? ''}><option value="">None</option><option value={1}>#1</option><option value={2}>#2</option><option value={3}>#3</option></select></Field>
-          <Field label="Status"><select name="status" defaultValue={task?.status ?? 'NOT_STARTED'}><option value="NOT_STARTED">Not started</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="POSTPONED">Postponed</option></select></Field>
+          <Field label="Priority"><Select name="priority" data-type="number" defaultValue={task?.priority ?? 2}><option value={1}>High</option><option value={2}>Medium</option><option value={3}>Low</option></Select></Field>
+          <Field label="Top priority slot" optional hint="Up to three per day."><Select name="topRank" data-type="number" defaultValue={task?.topRank ?? ''}><option value="">None</option><option value={1}>#1</option><option value={2}>#2</option><option value={3}>#3</option></Select></Field>
+          <Field label="Status"><Select name="status" defaultValue={task?.status ?? 'NOT_STARTED'}><option value="NOT_STARTED">Not started</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="POSTPONED">Postponed</option></Select></Field>
           <Field label="Category" optional><input name="category" defaultValue={task?.category ?? ''} maxLength={40} placeholder="e.g. College" /></Field>
         </div>
         <Field label="Notes" optional><textarea name="notes" rows={3} defaultValue={task?.notes ?? ''} /></Field>

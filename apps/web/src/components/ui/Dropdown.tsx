@@ -7,12 +7,15 @@ export interface DropdownOption<V extends string> { value: V; label: string; hin
 
 /**
  * A select-style menu. The list is drawn in a layer above the page (never cut off by a card), placed under
- * the button or above it when there is no room. Opens with a 160 ms fade and slight slide (transform and
- * opacity only; none with reduced motion). Closes on an outside click, Escape or Tab. Keys: arrows, Home,
+ * the button or above it when there is no room. Opens by growing and sliding from the button with a slight
+ * spring, items fading in one after another, and fades out on close (transform and opacity only; none with
+ * reduced motion). Closes on an outside click, Escape or Tab. Keys: arrows, Home,
  * End, Enter/Space, and typing a letter to jump.
  */
-export function Dropdown<V extends string>({ label, value, options, onChange, className, hideLabel = true, align = 'start' }: {
+export function Dropdown<V extends string>({ label, value, options, onChange, className, hideLabel = true, align = 'start', buttonId, buttonClassName, disabled, buttonProps }: {
   label: string; value: V; options: Array<DropdownOption<V>>; onChange: (v: V) => void; className?: string; hideLabel?: boolean; align?: 'start' | 'end';
+  /** For use as a form field (Select): the id a <label htmlFor> points at, the field look, and aria attributes. */
+  buttonId?: string; buttonClassName?: string; disabled?: boolean; buttonProps?: Record<string, unknown>;
 }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -20,6 +23,7 @@ export function Dropdown<V extends string>({ label, value, options, onChange, cl
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
   const [active, setActive] = useState(0);
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; above: boolean } | null>(null);
   const current = options.find((o) => o.value === value) ?? options[0];
 
@@ -33,13 +37,22 @@ export function Dropdown<V extends string>({ label, value, options, onChange, cl
     setPos({ top: above ? r.top - h - 6 : r.bottom + 6, left: Math.max(8, left), minWidth: width, above });
   }, [align, options.length]);
 
+  const closing = useRef<number | undefined>(undefined);
   const close = useCallback((focusButton = true) => {
+    // Play the fade-out, then remove the list.
     setShown(false);
-    setOpen(false);
+    window.clearTimeout(closing.current);
+    closing.current = window.setTimeout(() => setOpen(false), 140);
     if (focusButton) button.current?.focus();
   }, []);
+  useEffect(() => () => window.clearTimeout(closing.current), []);
 
   const openMenu = (at?: number) => {
+    if (disabled) return;
+    window.clearTimeout(closing.current);
+    if (open) { setShown(true); list.current?.focus(); return; } // reopened while fading out
+    // Inside an open dialog, the list must live in the dialog (the rest of the page is inert).
+    setHost(button.current?.closest('dialog') ?? document.body);
     place();
     setActive(at ?? Math.max(0, options.findIndex((o) => o.value === value)));
     setOpen(true);
@@ -47,6 +60,9 @@ export function Dropdown<V extends string>({ label, value, options, onChange, cl
 
   useLayoutEffect(() => {
     if (!open) return;
+    // Show in the top layer: above an open <dialog>, never clipped by it (Popover API where supported).
+    const el = list.current as (HTMLUListElement & { showPopover?: () => void }) | null;
+    if (el?.showPopover && !el.matches(':popover-open')) { try { el.showPopover(); } catch { /* fixed position still works */ } }
     list.current?.focus();
     const raf = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(raf);
@@ -65,7 +81,7 @@ export function Dropdown<V extends string>({ label, value, options, onChange, cl
     return () => { document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', move); window.removeEventListener('scroll', move, true); };
   }, [open, close, place]);
 
-  const choose = (i: number) => { const o = options[i]; if (o) onChange(o.value); close(); };
+  const choose = (i: number) => { const o = options[i]; if (o && o.value !== value) onChange(o.value); close(); };
   const onListKey = (e: KeyboardEvent) => {
     const last = options.length - 1;
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a >= last ? 0 : a + 1)); }
@@ -88,30 +104,34 @@ export function Dropdown<V extends string>({ label, value, options, onChange, cl
 
   return (
     <div className={cx('relative inline-flex flex-col gap-1', className)}>
-      <span id={`${id}-label`} className={hideLabel ? 'sr-only' : 'text-xs font-semibold text-ink-muted'}>{label}</span>
-      <button ref={button} type="button" aria-haspopup="listbox" aria-expanded={open} aria-labelledby={`${id}-label ${id}-value`}
-        onClick={() => (open ? close() : openMenu())} onKeyDown={onButtonKey}
-        className="inline-flex h-10 min-w-0 items-center gap-2 rounded-xl border border-white/80 bg-white/70 px-3 text-sm font-semibold text-ink shadow-sm hover:bg-white focus-visible:outline-2 focus-visible:outline-productivity-strong">
+      {label && <span id={`${id}-label`} className={hideLabel ? 'sr-only' : 'text-xs font-semibold text-ink-muted'}>{label}</span>}
+      <button ref={button} id={buttonId} type="button" aria-haspopup="listbox" aria-expanded={open && shown} disabled={disabled}
+        {...(buttonId ? {} : { 'aria-labelledby': `${id}-label ${id}-value` })} {...buttonProps}
+        onClick={() => (open && shown ? close() : openMenu())} onKeyDown={onButtonKey}
+        className={buttonClassName
+          ? cx('dropdown-button flex min-w-0 items-center gap-2 text-left disabled:opacity-60', buttonClassName)
+          : 'dropdown-button inline-flex h-10 min-w-0 items-center gap-2 rounded-xl border border-white/80 bg-white/70 px-3 text-sm font-semibold text-ink shadow-sm hover:bg-white focus-visible:outline-2 focus-visible:outline-productivity-strong disabled:opacity-60'}>
         {current?.icon}
-        <span id={`${id}-value`} className="truncate">{current?.label}</span>
-        <ChevronDown aria-hidden className={cx('ml-auto size-4 shrink-0 text-ink-muted transition-transform duration-150', open && 'rotate-180')} />
+        <span id={`${id}-value`} className="min-w-0 flex-1 truncate">{current?.label}</span>
+        <ChevronDown aria-hidden className={cx('ml-auto size-4 shrink-0 text-ink-muted transition-transform duration-200', open && shown && 'rotate-180')} />
       </button>
-      {open && pos && createPortal(
-        <ul ref={list} role="listbox" tabIndex={-1} aria-labelledby={`${id}-label`} aria-activedescendant={`${id}-o${active}`} onKeyDown={onListKey}
-          style={{ top: pos.top, left: pos.left, minWidth: pos.minWidth }}
-          className={cx('dropdown-menu fixed z-[60] max-h-80 overflow-y-auto rounded-xl border border-line bg-white p-1 text-sm shadow-xl outline-none',
-            shown ? 'translate-y-0 opacity-100' : pos.above ? 'translate-y-1 opacity-0' : '-translate-y-1 opacity-0')}>
+      {open && pos && host && createPortal(
+        <ul ref={list} popover="manual" role="listbox" tabIndex={-1} aria-labelledby={buttonId ?? `${id}-label`} aria-activedescendant={`${id}-o${active}`} onKeyDown={onListKey}
+          style={{ inset: 'auto', margin: 0, top: pos.top, left: pos.left, minWidth: pos.minWidth }}
+          data-state={shown ? 'open' : 'closed'} data-side={pos.above ? 'top' : 'bottom'}
+          className="dropdown-menu fixed z-[60] max-h-80 overflow-y-auto rounded-xl border border-line bg-white p-1 text-sm shadow-xl outline-none">
           {options.map((o, i) => (
-            <li key={o.value} id={`${id}-o${i}`} role="option" aria-selected={o.value === value}
+            <li key={`${o.value}${i}`} id={`${id}-o${i}`} role="option" aria-selected={o.value === value}
               onPointerEnter={() => setActive(i)} onClick={() => choose(i)}
-              className={cx('flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-3 py-2', i === active ? 'bg-productivity-soft text-ink' : 'text-ink')}>
+              style={{ animationDelay: `${Math.min(i, 8) * 22}ms` }}
+              className={cx('dropdown-item flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 transition-colors duration-100', i === active ? 'bg-productivity-soft text-ink' : 'text-ink')}>
               {o.icon}
               <span className="flex-1">{o.label}{o.hint && <span className="block text-xs text-ink-muted">{o.hint}</span>}</span>
-              {o.value === value && <Check aria-hidden className="size-4 text-productivity-strong" />}
+              {o.value === value && <Check aria-hidden className="dropdown-check size-4 text-productivity-strong" />}
             </li>
           ))}
         </ul>,
-        document.body,
+        host,
       )}
     </div>
   );

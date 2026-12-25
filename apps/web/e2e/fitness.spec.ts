@@ -9,7 +9,8 @@ test('record a workout: build a routine, start it, tick sets, finish; survives r
   await page.getByRole('button', { name: 'New routine' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill('Home push');
-  await dialog.getByLabel('Add exercise').selectOption({ label: 'Push-up' });
+  await dialog.getByLabel('Add exercise').click();
+  await page.getByRole('option', { name: 'Push-up', exact: true }).click();
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await dialog.getByLabel('Sets').fill('2');
   await dialog.getByRole('button', { name: 'Save routine' }).click();

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
+import { addDays } from '@lifeos/shared';
 import { createApp } from '../src/app';
 import { setWeatherFetch, weatherStats } from '../src/services/weather';
 import { resetDb, signedInUser } from './helpers';
@@ -26,6 +27,8 @@ describe('dashboard (one call)', () => {
     // Steps, walking, to-do and health cards: empty means null/[] — never a made-up 0.
     expect(d.tasks).toEqual([]);
     expect(d.timetable).toEqual([]);
+    expect(d.streak).toMatchObject({ before: 0, longest: 0, todayDone: false, activities: [] });
+    expect(d.streak.last7).toHaveLength(7);
     expect(d.steps.today).toBeNull();
     expect(d.steps.week).toHaveLength(7);
     expect(d.steps.week.every((x: { steps: number | null }) => x.steps === null)).toBe(true);
@@ -109,5 +112,17 @@ describe('batched save (POST /api/today/save)', () => {
     const tomorrow = DateTime.fromISO(today()).plus({ days: 1 }).toISODate()!;
     await c.post('/api/today/save', { date: tomorrow, waterMl: 250 }).expect(400);
     expect((await other.get('/api/dashboard')).body.checklist[0].done).toBe(false);
+  });
+
+  it('streak: days in a row with an activity done; today does not break it; each activity has its own', async () => {
+    const c = await signedInUser(app);
+    const h = (await c.post('/api/habits', { name: 'Walk', startDate: addDays(today(), -10) }).expect(201)).body as { id: string };
+    for (const d of [-8, -4, -3, -2, -1]) await c.put(`/api/habits/${h.id}/log`, { date: addDays(today(), d), completed: true }).expect(200);
+    let s = (await c.get('/api/dashboard').expect(200)).body.streak;
+    expect(s).toMatchObject({ before: 4, longest: 4, todayDone: false, activities: [{ name: 'Walk', before: 4 }] });
+    expect(s.last7.map((x: { done: boolean }) => x.done)).toEqual([false, false, true, true, true, true, false]);
+    await c.put(`/api/habits/${h.id}/log`, { date: today(), completed: true }).expect(200);
+    s = (await c.get('/api/dashboard').expect(200)).body.streak;
+    expect(s).toMatchObject({ before: 4, longest: 5, todayDone: true });
   });
 });

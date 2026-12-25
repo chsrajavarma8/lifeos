@@ -4,7 +4,7 @@ import { CalendarHeart, Trash2 } from 'lucide-react';
 import { IMPORTANT_DATE_KINDS } from '@lifeos/shared';
 import { api, formValues, useApi, useApiMutation, useSubmit } from '../../lib/queries';
 import type { Source } from '../../lib/types';
-import { Badge, Card, Empty, ErrorState, Field, FormFooter, Loading, SourceBadge, Toggle, useToast } from '../../components/ui';
+import { Badge, Card, Empty, ErrorState, Field, FormFooter, Loading, SourceBadge, Toggle, useToast, Select } from '../../components/ui';
 
 interface ImportantDate { id: string; title: string; date: string; kind: string; recursYearly: boolean; notes: string | null; source: Source }
 
@@ -24,7 +24,7 @@ export function ImportantDatesSection() {
           <Field label="Title" error={add.fields.title}><input name="title" required placeholder="e.g. Amma's birthday" /></Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Date" error={add.fields.date}><input name="date" type="date" required /></Field>
-            <Field label="Type"><select name="kind" defaultValue="BIRTHDAY">{IMPORTANT_DATE_KINDS.map((k) => <option key={k} value={k}>{k.charAt(0) + k.slice(1).toLowerCase()}</option>)}</select></Field>
+            <Field label="Type"><Select name="kind" defaultValue="BIRTHDAY">{IMPORTANT_DATE_KINDS.map((k) => <option key={k} value={k}>{k.charAt(0) + k.slice(1).toLowerCase()}</option>)}</Select></Field>
           </div>
           <Toggle name="recursYearly" label="Repeats every year" defaultChecked />
           <Field label="Notes" optional><input name="notes" /></Field>

@@ -32,7 +32,8 @@ test('calendar: Sunday-first month, add a weekly repeating event, see it on each
   await page.getByRole('button', { name: 'Add event' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Title').fill('Physics lab');
-  await dialog.getByLabel('Repeats').selectOption('WEEKLY');
+  await dialog.getByLabel('Repeats').click();
+  await page.getByRole('option', { name: 'Weekly' }).click();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('complementary').getByRole('button', { name: /Physics lab/ })).toBeVisible();

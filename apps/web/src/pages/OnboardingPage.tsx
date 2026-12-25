@@ -5,7 +5,7 @@ import { Check, ChevronLeft, Plus, Trash2 } from 'lucide-react';
 import { ONBOARDING_STEPS, type OnboardingStep } from '@lifeos/shared';
 import { api, formValues, useApi, useSubmit } from '../lib/queries';
 import type { OnboardingState, Preferences, Profile } from '../lib/types';
-import { Button, CheckboxGroup, ErrorState, Field, Loading } from '../components/ui';
+import { Button, CheckboxGroup, ErrorState, Field, Loading, Select } from '../components/ui';
 import { cx } from '../components/ui/cx';
 import { TIME_ZONES, WEEKDAYS } from '../lib/constants';
 
@@ -63,8 +63,8 @@ function StepFields({ step, profile, prefs, answers, goals, setGoals }: {
         <Field label="Age" optional hint="BMI is only shown for adults (18+)."><input name="profile.age" type="number" min={5} max={120} defaultValue={profile.age ?? ''} /></Field>
         <Field label="Height (cm)" optional><input name="profile.heightCm" type="number" step="0.1" min={50} max={260} defaultValue={profile.heightCm ?? ''} /></Field>
         <Field label="Weight (kg)" optional hint="Saved as today's first weight entry."><input name="profile.weightKg" type="number" step="0.1" min={20} max={400} /></Field>
-        <Field label="Time zone"><select name="profile.timeZone" defaultValue={profile.timeZone}>{TIME_ZONES.map((z) => <option key={z}>{z}</option>)}</select></Field>
-        <Field label="Language"><select name="profile.language" defaultValue="en"><option value="en">English</option></select></Field>
+        <Field label="Time zone"><Select name="profile.timeZone" defaultValue={profile.timeZone}>{TIME_ZONES.map((z) => <option key={z}>{z}</option>)}</Select></Field>
+        <Field label="Language"><Select name="profile.language" defaultValue="en"><option value="en">English</option></Select></Field>
       </>);
     case 'routine':
       return <div className="space-y-4">{grid(<>
@@ -86,20 +86,20 @@ function StepFields({ step, profile, prefs, answers, goals, setGoals }: {
       </div>;
     case 'health':
       return <div className="space-y-4">{grid(<>
-        <Field label="Main fitness goal" optional><select name="preferences.fitnessGoal" defaultValue={prefs.fitnessGoal ?? ''}>
+        <Field label="Main fitness goal" optional><Select name="preferences.fitnessGoal" defaultValue={prefs.fitnessGoal ?? ''}>
           <option value="">Not sure yet</option><option value="general_health">General health</option><option value="lose_fat">Lose fat gradually</option>
-          <option value="build_muscle">Build muscle</option><option value="strength">Get stronger</option><option value="endurance">Endurance</option><option value="flexibility">Flexibility</option></select></Field>
-        <Field label="Current level" optional><select name="preferences.fitnessLevel" defaultValue={prefs.fitnessLevel ?? ''}>
-          <option value="">Not sure</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></Field>
+          <option value="build_muscle">Build muscle</option><option value="strength">Get stronger</option><option value="endurance">Endurance</option><option value="flexibility">Flexibility</option></Select></Field>
+        <Field label="Current level" optional><Select name="preferences.fitnessLevel" defaultValue={prefs.fitnessLevel ?? ''}>
+          <option value="">Not sure</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></Select></Field>
         <Field label="Training experience" optional hint="e.g. 6 months of gym, played football in school"><input name="preferences.experience" defaultValue={prefs.experience ?? ''} /></Field>
-        <Field label="Gym access" optional><select name="preferences.gymAccess" data-type="bool" defaultValue={prefs.gymAccess === null ? '' : String(prefs.gymAccess)}>
-          <option value="">Not sure</option><option value="true">Yes</option><option value="false">No, home or outdoor</option></select></Field>
+        <Field label="Gym access" optional><Select name="preferences.gymAccess" data-type="bool" defaultValue={prefs.gymAccess === null ? '' : String(prefs.gymAccess)}>
+          <option value="">Not sure</option><option value="true">Yes</option><option value="false">No, home or outdoor</option></Select></Field>
         <Field label="Equipment at home" optional hint="Comma separated, e.g. dumbbells, mat, resistance band"><input name="preferences.equipment" data-type="csv" defaultValue={prefs.equipment.join(', ')} /></Field>
         <Field label="Recovery needs" optional hint="e.g. knee pain on stairs, need 2 rest days"><input name="preferences.recoveryNeeds" defaultValue={prefs.recoveryNeeds ?? ''} /></Field>
         <Field label="Walking preference" optional hint="e.g. morning walk, walking to college"><input name="preferences.walkingPreference" defaultValue={prefs.walkingPreference ?? ''} /></Field>
-        <Field label="Diet" optional><select name="preferences.diet" defaultValue={prefs.diet ?? ''}>
+        <Field label="Diet" optional><Select name="preferences.diet" defaultValue={prefs.diet ?? ''}>
           <option value="">No preference</option><option value="vegetarian">Vegetarian</option><option value="eggetarian">Eggetarian</option>
-          <option value="non_vegetarian">Non-vegetarian</option><option value="vegan">Vegan</option><option value="jain">Jain</option></select></Field>
+          <option value="non_vegetarian">Non-vegetarian</option><option value="vegan">Vegan</option><option value="jain">Jain</option></Select></Field>
         <Field label="Food restrictions or allergies" optional hint="Comma separated"><input name="preferences.foodRestrictions" data-type="csv" defaultValue={prefs.foodRestrictions.join(', ')} /></Field>
         <Field label="Daily food budget (₹)" optional><input name="foodBudgetRupees" type="number" min={0} defaultValue={prefs.foodBudgetMinor ? prefs.foodBudgetMinor / 100 : ''} /></Field>
       </>)}
@@ -128,8 +128,8 @@ function StepFields({ step, profile, prefs, answers, goals, setGoals }: {
       return <div className="space-y-3">
         {goals.map((g, i) => (
           <div key={i} className="panel grid gap-3 p-3 sm:grid-cols-[10rem_1fr_10rem_auto] sm:items-end">
-            <Field label="Area"><select value={g.category} onChange={(e) => setGoals(goals.map((x, j) => (j === i ? { ...x, category: e.target.value } : x)))}>
-              <option value="ACADEMIC">Academic</option><option value="CAREER">Career</option><option value="FITNESS">Fitness</option><option value="FINANCIAL">Financial</option><option value="PERSONAL">Personal</option></select></Field>
+            <Field label="Area"><Select value={g.category} onChange={(e) => setGoals(goals.map((x, j) => (j === i ? { ...x, category: e.target.value } : x)))}>
+              <option value="ACADEMIC">Academic</option><option value="CAREER">Career</option><option value="FITNESS">Fitness</option><option value="FINANCIAL">Financial</option><option value="PERSONAL">Personal</option></Select></Field>
             <Field label="Goal"><input value={g.title} maxLength={160} onChange={(e) => setGoals(goals.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} placeholder="e.g. Score 8.5 CGPA" /></Field>
             <Field label="Target date" optional><input type="date" value={g.targetDate} onChange={(e) => setGoals(goals.map((x, j) => (j === i ? { ...x, targetDate: e.target.value } : x)))} /></Field>
             <Button variant="ghost" aria-label={`Remove goal ${i + 1}`} onClick={() => setGoals(goals.filter((_, j) => j !== i))}><Trash2 aria-hidden className="size-4" /></Button>

@@ -7,7 +7,7 @@ import { api, formValues, useApi, useSubmit } from '../lib/queries';
 import { useLogout, useMe } from '../lib/auth';
 import type { Preferences, Profile } from '../lib/types';
 import { TIME_ZONES, WEEKDAYS } from '../lib/constants';
-import { Button, Card, CheckboxGroup, ErrorState, Field, FormFooter, Loading, PageHeader, Tabs, TabPanel, Toggle, useToast } from '../components/ui';
+import { Button, Card, CheckboxGroup, ErrorState, Field, FormFooter, Loading, PageHeader, Tabs, TabPanel, Toggle, useToast, Select } from '../components/ui';
 import { DataSettings } from './settings/DataSettings';
 import { ImportantDatesSection } from './settings/ImportantDatesSection';
 import { IntegrationsSection } from './settings/IntegrationsSection';
@@ -42,8 +42,8 @@ function ProfileSection({ profile }: { profile: Profile }) {
           <Field label="Name" optional><input name="name" defaultValue={profile.name ?? ''} /></Field>
           <Field label="Age" optional hint="BMI is hidden if age is under 18 or not given."><input name="age" type="number" min={5} max={120} defaultValue={profile.age ?? ''} /></Field>
           <Field label="Height (cm)" optional><input name="heightCm" type="number" step="0.1" defaultValue={profile.heightCm ?? ''} /></Field>
-          <Field label="Time zone" hint="Daily records are filed under your local date in this zone."><select name="timeZone" defaultValue={profile.timeZone}>{TIME_ZONES.map((z) => <option key={z}>{z}</option>)}</select></Field>
-          <Field label="Currency"><select name="currency" defaultValue={profile.currency}><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></Field>
+          <Field label="Time zone" hint="Daily records are filed under your local date in this zone."><Select name="timeZone" defaultValue={profile.timeZone}>{TIME_ZONES.map((z) => <option key={z}>{z}</option>)}</Select></Field>
+          <Field label="Currency"><Select name="currency" defaultValue={profile.currency}><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></Select></Field>
           <Field label="Units" hint="kg, cm, ml and km are used throughout."><input value="Metric" disabled readOnly /></Field>
         </div>
       </SettingsForm>
@@ -91,7 +91,7 @@ function RoutineSection({ p }: { p: Preferences }) {
           <Field label="Preferred workout time" optional><input name="preferredWorkoutTime" type="time" defaultValue={p.preferredWorkoutTime ?? ''} /></Field>
           <Field label="Free time" optional><input name="freeTime" defaultValue={p.freeTime ?? ''} /></Field>
         </div>
-        <Field label="Calendar weeks start on"><select name="weekStart" data-type="number" defaultValue={p.weekStart}><option value={7}>Sunday</option><option value={1}>Monday</option></select></Field>
+        <Field label="Calendar weeks start on"><Select name="weekStart" data-type="number" defaultValue={p.weekStart}><option value={7}>Sunday</option><option value={1}>Monday</option></Select></Field>
         <CheckboxGroup name="workDays" legend="College / work days" numeric options={WEEKDAYS.map((d, i) => ({ value: i + 1, label: d }))} defaultValue={p.workDays} />
         <div className="grid gap-3 sm:grid-cols-5">
           {([['breakfast', 'Breakfast'], ['morningSnack', 'Morning snack'], ['lunch', 'Lunch'], ['eveningSnack', 'Evening snack'], ['dinner', 'Dinner']] as const).map(([k, l]) => (
@@ -108,14 +108,14 @@ function FitnessSection({ p }: { p: Preferences }) {
     <Card title="Health and fitness context" icon={<Dumbbell className="size-5" />} accent="fitness">
       <SettingsForm url="/api/settings/preferences" transform={(v) => ({ ...v, foodBudgetMinor: typeof v.foodBudget === 'number' ? Math.round(v.foodBudget * 100) : null, foodBudget: undefined })}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Fitness goal" optional><select name="fitnessGoal" defaultValue={p.fitnessGoal ?? ''}><option value="">Not set</option><option value="general_health">General health</option><option value="lose_fat">Lose fat gradually</option><option value="build_muscle">Build muscle</option><option value="strength">Get stronger</option><option value="endurance">Endurance</option><option value="flexibility">Flexibility</option></select></Field>
-          <Field label="Level" optional><select name="fitnessLevel" defaultValue={p.fitnessLevel ?? ''}><option value="">Not set</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></Field>
+          <Field label="Fitness goal" optional><Select name="fitnessGoal" defaultValue={p.fitnessGoal ?? ''}><option value="">Not set</option><option value="general_health">General health</option><option value="lose_fat">Lose fat gradually</option><option value="build_muscle">Build muscle</option><option value="strength">Get stronger</option><option value="endurance">Endurance</option><option value="flexibility">Flexibility</option></Select></Field>
+          <Field label="Level" optional><Select name="fitnessLevel" defaultValue={p.fitnessLevel ?? ''}><option value="">Not set</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></Select></Field>
           <Field label="Experience" optional><input name="experience" defaultValue={p.experience ?? ''} /></Field>
-          <Field label="Gym access" optional><select name="gymAccess" data-type="bool" defaultValue={p.gymAccess === null ? '' : String(p.gymAccess)}><option value="">Not set</option><option value="true">Yes</option><option value="false">No</option></select></Field>
+          <Field label="Gym access" optional><Select name="gymAccess" data-type="bool" defaultValue={p.gymAccess === null ? '' : String(p.gymAccess)}><option value="">Not set</option><option value="true">Yes</option><option value="false">No</option></Select></Field>
           <Field label="Equipment" optional hint="Comma separated"><input name="equipment" data-type="csv" defaultValue={p.equipment.join(', ')} /></Field>
           <Field label="Recovery needs" optional><input name="recoveryNeeds" defaultValue={p.recoveryNeeds ?? ''} /></Field>
           <Field label="Walking preference" optional><input name="walkingPreference" defaultValue={p.walkingPreference ?? ''} /></Field>
-          <Field label="Diet" optional><select name="diet" defaultValue={p.diet ?? ''}><option value="">No preference</option><option value="vegetarian">Vegetarian</option><option value="eggetarian">Eggetarian</option><option value="non_vegetarian">Non-vegetarian</option><option value="vegan">Vegan</option><option value="jain">Jain</option></select></Field>
+          <Field label="Diet" optional><Select name="diet" defaultValue={p.diet ?? ''}><option value="">No preference</option><option value="vegetarian">Vegetarian</option><option value="eggetarian">Eggetarian</option><option value="non_vegetarian">Non-vegetarian</option><option value="vegan">Vegan</option><option value="jain">Jain</option></Select></Field>
           <Field label="Food restrictions" optional hint="Comma separated"><input name="foodRestrictions" data-type="csv" defaultValue={p.foodRestrictions.join(', ')} /></Field>
           <Field label="Daily food budget (₹)" optional><input name="foodBudget" type="number" min={0} defaultValue={p.foodBudgetMinor ? p.foodBudgetMinor / 100 : ''} /></Field>
         </div>
@@ -171,16 +171,16 @@ function LookSection({ p }: { p: Preferences }) {
         <div className="mb-4"><NotificationPermission /></div>
         <SettingsForm url="/api/settings/preferences">
           <Field label="Remind me before calendar events" hint="Your own events and Google Calendar events.">
-            <select name="eventReminderMin" data-type="number" defaultValue={p.eventReminderMin ?? ''}>
+            <Select name="eventReminderMin" data-type="number" defaultValue={p.eventReminderMin ?? ''}>
               <option value="">Off</option>
               {[0, 5, 10, 15, 30, 60].map((m) => <option key={m} value={m}>{m === 0 ? 'When it starts' : `${m} minutes before`}</option>)}
-            </select>
+            </Select>
           </Field>
           <Field label="Water reminder" hint="Only between your wake and bed times, and only while you're behind your water target.">
-            <select name="waterReminderMin" data-type="number" defaultValue={p.waterReminderMin ?? ''}>
+            <Select name="waterReminderMin" data-type="number" defaultValue={p.waterReminderMin ?? ''}>
               <option value="">Off</option>
               {[45, 60, 90, 120, 180].map((m) => <option key={m} value={m}>Every {m >= 60 ? `${m / 60} ${m === 60 ? 'hour' : 'hours'}` : `${m} minutes`}</option>)}
-            </select>
+            </Select>
           </Field>
         </SettingsForm>
       </Card>

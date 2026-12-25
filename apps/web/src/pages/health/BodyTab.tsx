@@ -5,7 +5,7 @@ import { BMI_FORMULA, bmiBand } from '@lifeos/shared';
 import { api, formValues, useApi, useApiMutation, useSubmit } from '../../lib/queries';
 import { rangeDates, series, useRange } from '../../lib/range';
 import type { Overview } from './types';
-import { Card, Empty, ErrorState, Field, FormFooter, Loading, RangePicker, SourceBadge, Stat, useToast } from '../../components/ui';
+import { Card, Empty, ErrorState, Field, FormFooter, Loading, RangePicker, SourceBadge, Stat, useToast, Select } from '../../components/ui';
 import { TrendChart } from '../../components/charts/TrendChart';
 import type { Source } from '../../lib/types';
 
@@ -67,8 +67,8 @@ export function BodyTab({ today }: { today: string }) {
             const f = e.currentTarget;
             if (await addMood.submit(formValues(f))) { f.reset(); toast('Check-in saved'); }
           }}>
-            <Field label="Energy (1–5)"><select name="energy" data-type="number" defaultValue=""><option value="">—</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
-            <Field label="Mood (1–5)"><select name="mood" data-type="number" defaultValue=""><option value="">—</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
+            <Field label="Energy (1–5)"><Select name="energy" data-type="number" defaultValue=""><option value="">—</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</Select></Field>
+            <Field label="Mood (1–5)"><Select name="mood" data-type="number" defaultValue=""><option value="">—</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</Select></Field>
             <Field label="Note" optional className="col-span-2 sm:col-span-1"><input name="notes" maxLength={2000} /></Field>
             <button type="submit" className="h-11 rounded-xl bg-highlight px-4 text-sm font-semibold text-ink">Save</button>
           </form>

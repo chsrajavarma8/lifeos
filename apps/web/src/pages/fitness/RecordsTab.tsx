@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { api, formValues, useApi, useSubmit } from '../../lib/queries';
 import { fmtDate } from '../../lib/format';
-import { Button, Card, Empty, Field, FormFooter, Loading, Modal, Badge, useToast } from '../../components/ui';
+import { Button, Card, Empty, Field, FormFooter, Loading, Modal, Badge, useToast, Select } from '../../components/ui';
 import { TrendChart } from '../../components/charts/TrendChart';
 import { CATEGORY_LABEL, secs, type Exercise, type PersonalBest } from './types';
 
@@ -52,7 +52,7 @@ export function LibraryTab() {
     <Card title="Exercise library" action={<Button size="sm" onClick={() => setOpen(true)}><Plus aria-hidden className="size-4" />Add your own</Button>}>
       <div className="mb-4 flex flex-wrap gap-3">
         <Field label="Search" className="min-w-40 flex-1"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
-        <Field label="Muscle group"><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All</option>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Muscle group"><Select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All</option>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
       </div>
       {lib.isLoading ? <Loading /> : (lib.data ?? []).length === 0 ? <Empty body="No exercises match." /> : (
         <ul className="divide-y divide-line">{lib.data!.map((e) => (
@@ -68,9 +68,9 @@ export function LibraryTab() {
           if (await create.submit(formValues(e.currentTarget))) { toast('Exercise added'); setOpen(false); }
         }}>
           <Field label="Name" error={create.fields.name}><input name="name" required maxLength={80} /></Field>
-          <Field label="Muscle group"><select name="category" defaultValue="FULL_BODY">{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          <Field label="Muscle group"><Select name="category" defaultValue="FULL_BODY">{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           <Field label="Equipment" optional hint="Leave empty for bodyweight"><input name="equipment" maxLength={60} /></Field>
-          <Field label="Measured by"><select name="measure" defaultValue="reps"><option value="reps">Reps</option><option value="time">Time</option><option value="distance">Distance</option></select></Field>
+          <Field label="Measured by"><Select name="measure" defaultValue="reps"><option value="reps">Reps</option><option value="time">Time</option><option value="distance">Distance</option></Select></Field>
           <Field label="How to do it" optional><textarea name="description" rows={3} maxLength={1000} /></Field>
           <FormFooter error={create.error} pending={create.pending} onCancel={() => setOpen(false)} label="Add exercise" />
         </form>
