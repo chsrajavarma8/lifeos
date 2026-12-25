@@ -4,6 +4,7 @@ import { api, useApi, useApiMutation } from '../../lib/queries';
 import { Badge, Button, Card, ErrorState, Loading, Toggle, useToast } from '../../components/ui';
 
 interface AiStatus {
+  hosted?: boolean;
   ollama: { running: boolean; error: string | null; models: string[]; model: string | null };
   gemini: { configured: boolean; consent: boolean; excludeHealth: boolean };
 }
@@ -47,7 +48,25 @@ export function AiSection() {
   const consent = useApiMutation((allow: boolean) => api.post('/api/ai/consent', { allow }));
   if (s.isLoading) return <Loading />;
   if (!s.data) return <ErrorState message={s.error?.message} onRetry={() => void s.refetch()} />;
-  const { ollama, gemini } = s.data;
+  const { ollama, gemini, hosted } = s.data;
+  const toggleConsent = (v: boolean) => consent.mutate(v, { onSuccess: () => toast(v ? 'Gemini allowed' : 'Gemini turned off') });
+  if (hosted) return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card title="AI on the hosted site: Gemini" icon={<Bot className="size-5" />} accent="productivity" className="lg:col-span-2"
+        info="This site runs on Vercel's servers, which can't reach Ollama on your laptop. So here Gemini answers everything: Clear your mind, suggestions, food and health. The laptop copy of LIFEOS still uses Ollama.">
+        <div className="space-y-4 text-sm">
+          <p>{gemini.configured ? <Badge tone="health">Key saved</Badge> : <Badge tone="highlight">No key</Badge>} {gemini.consent && gemini.configured ? <Badge tone="health">Allowed</Badge> : null}{' '}
+            <span className="text-ink-muted">{gemini.configured ? 'Manage the key under Integrations.' : 'Add a Gemini API key under Settings → Integrations (free at aistudio.google.com).'}</span></p>
+          <Toggle label="Allow Gemini for all AI on this site" checked={gemini.consent} disabled={consent.isPending}
+            hint="Your Clear your mind notes, suggestion requests, meal descriptions and a 7-day health summary are sent to Google to answer. No device keys or passwords."
+            onChange={toggleConsent} />
+          {gemini.excludeHealth && <p className="rounded-xl bg-highlight-soft px-3 py-2">“Never send health data” is on in Privacy, so food and health AI stay off here.</p>}
+          {!gemini.configured || !gemini.consent ? <p className="rounded-xl bg-highlight-soft px-3 py-2">Until a key is saved and Gemini is allowed, AI features on this site say so instead of answering. Your notes are still saved.</p> : null}
+        </div>
+      </Card>
+      <SuggestionsCard />
+    </div>
+  );
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card title="Local AI (Ollama)" icon={<Cpu className="size-5" />} accent="productivity"

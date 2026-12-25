@@ -7,11 +7,12 @@ import { setOllamaFetch } from '../src/services/ollama';
 import { setGeminiFetch } from '../src/services/gemini';
 import { setWeatherFetch } from '../src/services/weather';
 import { createDeviceApp } from '../src/routes/device';
+import { setHostedForTests } from '../src/services/ai';
 import { resetDb, signedInUser } from './helpers';
 
 const app = createApp({ registerLimit: 1000 });
 beforeAll(resetDb);
-afterEach(() => { setOllamaFetch(null); setGeminiFetch(null); setWeatherFetch(null); });
+afterEach(() => { setOllamaFetch(null); setGeminiFetch(null); setWeatherFetch(null); setHostedForTests(false); });
 const today = () => DateTime.now().setZone('Asia/Kolkata').toISODate()!;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -296,5 +297,44 @@ describe('dashboard extras', () => {
     expect(urls[0]).toContain('name=Visakhapatnam');
     await c.get('/api/dashboard/weather').expect(200);
     expect(urls.filter((u) => u.includes('geocoding')).length).toBe(1);
+  });
+});
+
+describe('AI on the hosted site (Vercel): no Ollama there, so Gemini answers everything', () => {
+  it('never calls Ollama; explains what to set up; then notes, suggestions and food use Gemini', async () => {
+    setHostedForTests(true);
+    const c = await signedInUser(app);
+    const ollamaSeen: string[] = [];
+    setOllamaFetch(fakeOllama(() => ({}), ollamaSeen));
+    const st = (await c.get('/api/ai/status').expect(200)).body;
+    expect(st).toMatchObject({ hosted: true, ollama: { running: false, error: expect.stringMatching(/can't reach Ollama on your laptop/) } });
+
+    // No key yet: a clear message, and the note itself is still saved.
+    const n1 = (await c.post('/api/notes', { body: 'first thought' }).expect(201)).body;
+    await waitFor(async () => (await c.get(`/api/notes/${n1.id}`)).body.aiStatus === 'FAILED');
+    expect((await c.get(`/api/notes/${n1.id}`)).body).toMatchObject({ body: 'first thought', aiError: expect.stringMatching(/Add a Gemini API key/) });
+    await c.put('/api/integrations/gemini', { apiKey: 'AIzaSy-test-key-1234' }).expect(200);
+    expect((await c.post('/api/ai/suggestions', { area: 'general' }).expect(503)).body.error.message).toMatch(/Allow Gemini/);
+
+    await c.post('/api/ai/consent', { allow: true }).expect(200);
+    const asked: string[] = [];
+    setGeminiFetch((async (_u: string | URL | Request, init?: RequestInit) => {
+      const prompt = JSON.stringify(JSON.parse(String(init?.body)));
+      asked.push(prompt);
+      const reply = prompt.includes('notebook')
+        ? { polished: 'I feel calm today.', summary: 'Feeling calm.', mood: 'Calm' }
+        : { suggestions: [{ title: 'Walk after lunch', detail: 'Ten minutes helps.' }] };
+      return json({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] });
+    }) as typeof fetch);
+    const n2 = (await c.post('/api/notes', { body: 'i feel calm today' }).expect(201)).body;
+    await waitFor(async () => (await c.get(`/api/notes/${n2.id}`)).body.aiStatus === 'DONE');
+    expect((await c.get(`/api/notes/${n2.id}`)).body).toMatchObject({ polished: 'I feel calm today.', aiModel: expect.stringMatching(/^gemini/) });
+    expect((await c.post('/api/ai/suggestions', { area: 'general' }).expect(200)).body).toMatchObject({ provider: 'gemini', suggestions: [{ title: 'Walk after lunch' }] });
+    expect(asked.length).toBe(2);
+    expect(ollamaSeen).toEqual([]);
+
+    // "Never send health data" still keeps food/health off Gemini.
+    await c.patch('/api/settings/preferences', { aiExcludeHealth: true }).expect(200);
+    expect((await c.post('/api/ai/meal-estimate', { text: '2 dosa' }).expect(503)).body.error.message).toMatch(/Never send health data/);
   });
 });

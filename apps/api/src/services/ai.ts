@@ -10,11 +10,20 @@ import { OllamaError, ollamaChat, pickModel } from './ollama';
  * - health and food → Gemini (cloud), only with a key, the user's AI consent, and "never send health data" off;
  *   otherwise the local model answers instead, and the reply says why.
  * - everything else (notes, suggestions, planning) → local Ollama, which never leaves this computer.
+ * On the hosted site (Vercel) there is no Ollama (it lives on the laptop), so Gemini answers everything,
+ * but still only with a key and the user's consent; "never send health data" still keeps health and food out.
  * The userId always comes from the session; model output is parsed and validated, never executed.
  */
 export type AiArea = 'health' | 'food' | 'general';
 export interface AiResult<T> { data: T; provider: 'gemini' | 'ollama'; model: string; note?: string }
 export class AiError extends Error { constructor(message: string) { super(message); } }
+
+let hosted = Boolean(process.env.VERCEL);
+/** True on the hosted site, where the laptop's Ollama can't be reached. */
+export const isHosted = () => hosted;
+/** Tests only. */
+export function setHostedForTests(v: boolean) { hosted = v; }
+export const HOSTED_NO_OLLAMA = "The hosted site can't reach Ollama on your laptop, so AI here uses Gemini.";
 
 export const SAFETY = [
   'You are the assistant inside LIFEOS, a personal planner used by one person on their own laptop.',
@@ -32,6 +41,21 @@ export async function askJson<T>(userId: string, area: AiArea, task: string, inp
   const prefs = await prisma.preferences.findUnique({ where: { userId } });
   const instructions = `${SAFETY}\n\n${task}\nReply with JSON only, matching this JSON schema:\n${JSON.stringify(z.toJSONSchema(schema))}`;
   let note: string | undefined;
+
+  if (hosted) {
+    const g = await resolveSecret(userId, 'GEMINI');
+    if (!g.secret) throw new AiError(`${HOSTED_NO_OLLAMA} Add a Gemini API key in Settings → Integrations, then allow Gemini in Settings → AI & suggestions.`);
+    if (!prefs?.aiConsentAt) throw new AiError(`${HOSTED_NO_OLLAMA} Allow Gemini in Settings → AI & suggestions first.`);
+    if (area !== 'general' && prefs.aiExcludeHealth) throw new AiError('“Never send health data” is on in Settings → Privacy, so health and food AI is off on the hosted site.');
+    const model = typeof g.config.model === 'string' ? g.config.model : DEFAULT_GEMINI_MODEL;
+    try {
+      const text = await geminiGenerate(g.secret, model, instructions, input, { json: true });
+      return { data: validate(schema, parseJson(text)), provider: 'gemini', model, ...(area === 'general' ? { note: 'Answered by Gemini (hosted site).' } : {}) };
+    } catch (e) {
+      if (e instanceof GeminiError) throw new AiError(`Gemini didn't answer: ${e.message}`);
+      throw e;
+    }
+  }
 
   if (area !== 'general') {
     const g = await resolveSecret(userId, 'GEMINI');
@@ -75,7 +99,7 @@ export const polishedNoteSchema = z.object({
   mood: z.string().max(30),
 });
 
-/** Rewrites a thought in clear, correct English (same meaning, first person) and summarises it. Local model only. */
+/** Rewrites a thought in clear, correct English (same meaning, first person) and summarises it. Local model (Gemini on the hosted site). */
 export async function polishThought(userId: string, body: string) {
   return askJson(userId, 'general', [
     'The user wrote a private thought in their notebook. Do three things:',

@@ -9,7 +9,7 @@ import { AppError, notFound } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { userIdOf } from '../middleware/auth';
 import { userContext } from '../lib/userContext';
-import { AiError, MIN_PLAN_KCAL, askJson, foodPlanSchema, mealEstimateSchema, polishThought, suggestionsSchema } from '../services/ai';
+import { AiError, HOSTED_NO_OLLAMA, MIN_PLAN_KCAL, isHosted, askJson, foodPlanSchema, mealEstimateSchema, polishThought, suggestionsSchema } from '../services/ai';
 import { OllamaError, ollamaModels } from '../services/ollama';
 import { resolveSecret } from '../services/secrets';
 import { healthSeries } from '../services/daily';
@@ -84,9 +84,12 @@ export function aiRouter() {
     const prefs = await prisma.preferences.findUnique({ where: { userId } });
     let models: string[] = [];
     let ollamaError: string | null = null;
-    try { models = await ollamaModels(); } catch (e) { ollamaError = e instanceof OllamaError ? e.message : 'Ollama is not available.'; }
+    // Hosted: don't even try; the laptop's Ollama isn't reachable from Vercel.
+    if (isHosted()) ollamaError = HOSTED_NO_OLLAMA;
+    else try { models = await ollamaModels(); } catch (e) { ollamaError = e instanceof OllamaError ? e.message : 'Ollama is not available.'; }
     const g = await resolveSecret(userId, 'GEMINI');
     res.json({
+      hosted: isHosted(),
       ollama: { running: ollamaError === null, error: ollamaError, models, model: prefs?.ollamaModel && models.includes(prefs.ollamaModel) ? prefs.ollamaModel : models[0] ?? null },
       gemini: { configured: g.secret !== null, consent: Boolean(prefs?.aiConsentAt), excludeHealth: prefs?.aiExcludeHealth ?? false },
     });

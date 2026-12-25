@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { DateTime } from 'luxon';
 import { Feather, Lock, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api, useApi, useApiMutation } from '../lib/queries';
+import { isHostedSite } from '../lib/hosted';
 import { useMe } from '../lib/auth';
 import { Badge, Button, Empty, ErrorState, Loading, Modal, PageHeader, useToast } from '../components/ui';
 import { Reveal } from '../components/motion/Reveal';
@@ -34,7 +35,7 @@ function NoteCard({ n, tz, onDelete, onRetry, delay }: { n: Note; tz: string; on
       {n.aiStatus === 'PENDING' && (
         <div className="space-y-3">
           <p className="whitespace-pre-wrap leading-relaxed text-ink">{n.body}</p>
-          <p role="status" className="flex items-center gap-2 text-sm text-productivity-strong"><Sparkles aria-hidden className="size-4 animate-pulse" />Your local model is writing it up in clear English…</p>
+          <p role="status" className="flex items-center gap-2 text-sm text-productivity-strong"><Sparkles aria-hidden className="size-4 animate-pulse" />{isHostedSite() ? 'Gemini is' : 'Your local model is'} writing it up in clear English…</p>
           <div aria-hidden className="h-2 overflow-hidden rounded-full bg-white/60"><div className="shimmer h-full" /></div>
         </div>
       )}
@@ -62,7 +63,7 @@ function NoteCard({ n, tz, onDelete, onRetry, delay }: { n: Note; tz: string; on
             <button type="button" className="font-semibold text-productivity-strong hover:underline" aria-expanded={showOriginal} onClick={() => setShowOriginal((v) => !v)}>
               {showOriginal ? 'Hide what I wrote' : 'Show what I wrote'}
             </button>
-            {n.aiModel && <span>Rewritten on this laptop by {n.aiModel}</span>}
+            {n.aiModel && <span>{n.aiModel.startsWith('gemini') ? `Rewritten by Gemini (${n.aiModel})` : `Rewritten on this laptop by ${n.aiModel}`}</span>}
           </div>
           {showOriginal && <p className="whitespace-pre-wrap rounded-xl bg-white/60 px-3 py-2 text-sm text-ink-muted">{n.body}</p>}
         </div>
@@ -95,7 +96,9 @@ export function MindPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <PageHeader title="Clear your mind" description="Write whatever is on your mind. Your local model turns it into clear, proper English and a short summary. Notes stay on this laptop and can't be edited." />
+      <PageHeader title="Clear your mind" description={isHostedSite()
+        ? "Write whatever is on your mind. Gemini turns it into clear, proper English and a short summary (on the hosted site, notes are sent to Google for this). Notes can't be edited."
+        : "Write whatever is on your mind. Your local model turns it into clear, proper English and a short summary. Notes stay on this laptop and can't be edited."} />
 
       <form onSubmit={submit} className="glass-strong space-y-3 !rounded-[1.75rem] p-5">
         <label htmlFor="thought" className="flex items-center gap-2 text-sm font-semibold text-ink"><Feather aria-hidden className="size-4 text-productivity-strong" />What's on your mind?</label>
