@@ -1,0 +1,98 @@
+/**
+ * All interface strings live here so they can be translated later.
+ * Add a new language by creating a file with the same shape (type `Strings`).
+ */
+export const en = {
+  app: {
+    name: 'LIFEOS 2027',
+    tagline: 'Your life, planned better',
+    skipToContent: 'Skip to main content',
+  },
+  nav: {
+    main: 'Main navigation',
+    dashboard: 'Dashboard',
+    settings: 'Settings',
+    more: 'More',
+    moreTitle: 'All sections',
+    signOut: 'Sign out',
+  },
+  common: {
+    save: 'Save',
+    saving: 'Saving…',
+    cancel: 'Cancel',
+    close: 'Close',
+    retry: 'Try again',
+    loading: 'Loading…',
+    noData: 'No data yet',
+    estimated: 'Estimated',
+    demo: 'Demo',
+    howCalculated: 'How this is calculated',
+    required: 'Required',
+    optional: 'Optional',
+  },
+  auth: {
+    signInTitle: 'Welcome back',
+    signInSubtitle: 'Sign in to see your day.',
+    signUpTitle: 'Create your account',
+    signUpSubtitle: 'Each account keeps its own private data.',
+    email: 'Email',
+    password: 'Password',
+    passwordHint: 'At least 10 characters. A short phrase works well.',
+    name: 'Your name',
+    signIn: 'Sign in',
+    signingIn: 'Signing in…',
+    signUp: 'Create account',
+    signingUp: 'Creating account…',
+    noAccount: 'New here?',
+    haveAccount: 'Already have an account?',
+    toSignUp: 'Create an account',
+    toSignIn: 'Sign in',
+  },
+  dashboard: {
+    greeting: {
+      morning: 'Good morning',
+      afternoon: 'Good afternoon',
+      evening: 'Good evening',
+      night: 'Good night',
+    },
+    dailyProgress: 'Daily progress',
+    dailyProgressEmptyTitle: 'Nothing logged today',
+    dailyProgressEmpty:
+      'Your daily progress appears once you log water, sleep, tasks, habits or steps. Tracking pages are added in the next build phases.',
+    year: {
+      title: '2027',
+      startsIn: (n: number) => (n === 1 ? 'Starts tomorrow' : `Starts in ${n} days`),
+      dayOf: (d: number, total: number) => `Day ${d} of ${total}`,
+      remaining: (n: number) => (n === 1 ? '1 day remaining' : `${n} days remaining`),
+      complete: '2027 is complete',
+      percentComplete: (p: string) => `${p}% complete`,
+    },
+    timeZoneNote: (tz: string) => `Times shown in ${tz}`,
+  },
+  settings: {
+    title: 'Settings',
+    account: 'Account',
+    signedInAs: 'Signed in as',
+    memberSince: 'Member since',
+    timeZone: 'Time zone',
+    currency: 'Currency',
+    units: 'Units',
+    unitsValue: 'kg, cm, ml, km',
+    security: 'Security',
+    changePassword: 'Change password',
+    currentPassword: 'Current password',
+    newPassword: 'New password',
+    passwordChanged: 'Password changed. Other devices have been signed out.',
+    signOutAll: 'Sign out of all devices',
+    signOutAllHint: 'Ends every session, including this one.',
+  },
+  errors: {
+    generic: 'Something went wrong. Please try again.',
+    network: 'Can’t reach the server. Check your connection and try again.',
+    notFoundTitle: 'Page not found',
+    notFoundBody: 'This page doesn’t exist.',
+    backHome: 'Back to dashboard',
+  },
+} as const;
+
+export type Strings = typeof en;

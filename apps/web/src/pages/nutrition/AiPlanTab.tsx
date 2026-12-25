@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { DateTime } from 'luxon';
+import { CalendarPlus, Droplets, MessageSquareText, RefreshCw, Sparkles, UtensilsCrossed } from 'lucide-react';
+import { addDays } from '@lifeos/shared';
+import { api, useApiMutation } from '../../lib/queries';
+import { Badge, Button, Card, ErrorState, Field, useToast } from '../../components/ui';
+
+type Slot = 'BREAKFAST' | 'MORNING_SNACK' | 'LUNCH' | 'EVENING_SNACK' | 'DINNER';
+interface Item { name: string; quantity: string; calories: number; proteinG: number; carbsG: number; fatG: number }
+interface Meal { slot: Slot; time: string; durationMin: number; title: string; items: Item[]; why: string }
+interface FoodPlan { date: string; meals: Meal[]; totals: { calories: number; proteinG: number }; waterTip: string; note: string; provider: 'gemini' | 'ollama'; model: string; aiNote: string | null }
+interface Estimate { items: Item[]; note: string; provider: 'gemini' | 'ollama'; model: string }
+
+const SLOT_LABEL: Record<Slot, string> = { BREAKFAST: 'Breakfast', MORNING_SNACK: 'Morning snack', LUNCH: 'Lunch', EVENING_SNACK: 'Evening snack', DINNER: 'Dinner' };
+const kcalOf = (items: Item[]) => Math.round(items.reduce((a, i) => a + i.calories, 0));
+const Shimmer = () => <div aria-hidden className="mt-4 h-40 rounded-2xl bg-white/40"><div className="shimmer h-full rounded-2xl" /></div>;
+const fromWho = (p: 'gemini' | 'ollama', model: string) => (p === 'gemini' ? `Gemini (${model})` : `your local model (${model})`);
+
+function FoodPlanCard({ today }: { today: string }) {
+  const toast = useToast();
+  const [date, setDate] = useState(today);
+  const [request, setRequest] = useState('');
+  const [plan, setPlan] = useState<FoodPlan | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ask = useApiMutation(() => api.post<FoodPlan>('/api/ai/food-plan', { date, request: request || undefined }));
+  const approve = useApiMutation((p: FoodPlan) => api.post<{ added: number }>('/api/ai/food-plan/approve', { date: p.date, meals: p.meals }));
+  const run = () => { setError(null); setPlan(null); ask.mutate(undefined, { onSuccess: setPlan, onError: (e) => setError(e.message) }); };
+  const setTime = (i: number, time: string) => plan && setPlan({ ...plan, meals: plan.meals.map((m, j) => (j === i ? { ...m, time } : m)) });
+  const drop = (i: number) => plan && setPlan({ ...plan, meals: plan.meals.filter((_, j) => j !== i) });
+  const days = [today, addDays(today, 1), addDays(today, 2)];
+
+  return (
+    <Card title="Plan my meals" icon={<Sparkles className="size-5" />} accent="highlight" className="lg:col-span-2"
+      info="Gemini reads your settings (diet, foods to avoid, budget, targets, goal, height, latest weight, routine and meal times), your last 7 days of activity and the busy times on your calendar (times only, never titles). Nothing goes on your calendar until you approve it.">
+      <div className="flex flex-wrap items-end gap-3">
+        <div role="radiogroup" aria-label="Day to plan" className="flex gap-1.5">
+          {days.map((d, i) => (
+            <button key={d} type="button" role="radio" aria-checked={date === d} onClick={() => setDate(d)}
+              className={date === d ? 'rounded-xl bg-productivity-strong px-3 py-2 text-sm font-semibold text-white' : 'rounded-xl bg-white/65 px-3 py-2 text-sm font-semibold text-ink hover:bg-white'}>
+              {i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DateTime.fromISO(d).toFormat('ccc d')}
+            </button>
+          ))}
+        </div>
+        <div className="min-w-56 flex-1">
+          <Field label="Anything special?" optional><input value={request} maxLength={300} onChange={(e) => setRequest(e.target.value)} placeholder="e.g. high protein, quick lunch, South Indian" /></Field>
+        </div>
+        <Button onClick={run} disabled={ask.isPending}><Sparkles aria-hidden className="size-4" />{ask.isPending ? 'Planning…' : plan ? 'Plan again' : 'Plan my meals'}</Button>
+      </div>
+      <p className="mt-2 text-xs text-ink-muted">Fill in Settings → Health &amp; fitness (diet, foods to avoid, budget) and Routine (meal times) for better plans. <Link to="/settings?tab=fitness" className="font-semibold text-productivity-strong hover:underline">Open settings</Link></p>
+
+      {ask.isPending && <Shimmer />}
+      {error && <div className="mt-4"><ErrorState message={error} onRetry={run} /></div>}
+      {plan && (
+        <div className="mt-5 space-y-4">
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <Badge tone="estimated">Estimated</Badge>
+            <span className="font-semibold text-ink">{plan.meals.reduce((a, m) => a + kcalOf(m.items), 0)} kcal</span>
+            <span className="text-ink-muted">· {Math.round(plan.meals.reduce((a, m) => a + m.items.reduce((x, i) => x + i.proteinG, 0), 0))} g protein · {DateTime.fromISO(plan.date).toFormat('cccc d LLL')}</span>
+          </p>
+          <ol className="relative space-y-3 border-l-2 border-white/80 pl-5">
+            {plan.meals.map((m, i) => (
+              <li key={`${m.slot}${i}`} className="relative rounded-2xl bg-white/65 p-4">
+                <span aria-hidden className="absolute -left-[27px] top-5 size-3 rounded-full border-2 border-white bg-highlight-strong" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="time" aria-label={`${SLOT_LABEL[m.slot]} time`} value={m.time} onChange={(e) => setTime(i, e.target.value)} className="!w-auto !py-1 font-semibold tabular-nums" />
+                  <span className="font-semibold text-ink">{SLOT_LABEL[m.slot]}: {m.title}</span>
+                  <span className="ml-auto text-sm tabular-nums text-ink-muted">~{kcalOf(m.items)} kcal</span>
+                  <button type="button" onClick={() => drop(i)} className="text-xs font-semibold text-ink-muted hover:text-danger" aria-label={`Leave out ${SLOT_LABEL[m.slot]}`}>Leave out</button>
+                </div>
+                <ul className="mt-2 grid gap-x-4 text-sm text-ink sm:grid-cols-2">
+                  {m.items.map((it, k) => <li key={k} className="flex justify-between gap-2"><span>{it.name} <span className="text-ink-muted">({it.quantity})</span></span><span className="tabular-nums text-ink-muted">{Math.round(it.calories)}</span></li>)}
+                </ul>
+                {m.why && <p className="mt-2 text-xs text-ink-muted">{m.why}</p>}
+              </li>
+            ))}
+          </ol>
+          {plan.waterTip && <p className="flex items-center gap-2 text-sm text-ink"><Droplets aria-hidden className="size-4 text-[#2563eb]" />{plan.waterTip}</p>}
+          <p className="text-xs text-ink-muted">From {fromWho(plan.provider, plan.model)}.{plan.aiNote ? ` ${plan.aiNote}` : ''} {plan.note} Not medical advice; for health conditions or special diets, talk to a doctor or dietitian.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={approve.isPending || plan.meals.length === 0}
+              onClick={() => approve.mutate(plan, { onSuccess: (r) => { toast(`Added ${r.added} meals to your calendar`); setPlan(null); }, onError: (e) => toast(e.message) })}>
+              <CalendarPlus aria-hidden className="size-4" />{approve.isPending ? 'Adding…' : 'Approve and add to my calendar'}
+            </Button>
+            <Button variant="ghost" onClick={run} disabled={ask.isPending}><RefreshCw aria-hidden className="size-4" />Try another plan</Button>
+          </div>
+          <p className="text-xs text-ink-faint">Approving again for the same day replaces the earlier meal plan on your calendar. Your other events are not touched.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function DescribeMealCard({ today }: { today: string }) {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const [slot, setSlot] = useState<Slot>(() => { const h = new Date().getHours(); return h < 11 ? 'BREAKFAST' : h < 16 ? 'LUNCH' : h < 19 ? 'EVENING_SNACK' : 'DINNER'; });
+  const [est, setEst] = useState<Estimate | null>(null);
+  const [keep, setKeep] = useState<boolean[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const ask = useApiMutation(() => api.post<Estimate>('/api/ai/meal-estimate', { text }));
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!est) return;
+    setSaving(true);
+    try {
+      for (const [i, it] of est.items.entries()) {
+        if (!keep[i]) continue;
+        await api.post('/api/nutrition/items', { date: today, slot, servings: 1, custom: { name: `${it.name} (${it.quantity})`.slice(0, 100), calories: Math.round(it.calories), proteinG: it.proteinG, carbsG: it.carbsG, fatG: it.fatG, fibreG: 0 } });
+      }
+      toast(`Added to ${SLOT_LABEL[slot].toLowerCase()}`);
+      setEst(null); setText('');
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not add'); } finally { setSaving(false); }
+  };
+  return (
+    <Card title="Describe a meal" icon={<MessageSquareText className="size-5" />} accent="health"
+      info="Type what you ate; Gemini estimates each item. Review and untick anything wrong before adding it to today's diary.">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setError(null); setEst(null); ask.mutate(undefined, { onSuccess: (r) => { setEst(r); setKeep(r.items.map(() => true)); }, onError: (er) => setError(er.message) }); }}>
+        <Field label="What did you eat?"><textarea rows={2} value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="e.g. 3 idli with sambar and coconut chutney, filter coffee" /></Field>
+        <Button type="submit" disabled={ask.isPending || text.trim().length < 3}>{ask.isPending ? 'Estimating…' : 'Estimate'}</Button>
+      </form>
+      {ask.isPending && <Shimmer />}
+      {error && <div className="mt-3"><ErrorState message={error} /></div>}
+      {est && (
+        <div className="mt-4 space-y-3">
+          <ul className="space-y-1.5">
+            {est.items.map((it, i) => (
+              <li key={i}>
+                <label className="flex items-center gap-3 rounded-xl bg-white/65 px-3 py-2 text-sm">
+                  <input type="checkbox" checked={keep[i] ?? false} onChange={(e) => setKeep(keep.map((k, j) => (j === i ? e.target.checked : k)))} className="size-4 accent-[#6d28d9]" />
+                  <span className="flex-1">{it.name} <span className="text-ink-muted">({it.quantity})</span></span>
+                  <span className="tabular-nums text-ink-muted">{Math.round(it.calories)} kcal · {Math.round(it.proteinG)} g P</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-ink-muted"><Badge tone="estimated">Estimated</Badge> {est.note} From {fromWho(est.provider, est.model)}.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="Add to"><select value={slot} onChange={(e) => setSlot(e.target.value as Slot)}>{(Object.keys(SLOT_LABEL) as Slot[]).map((s) => <option key={s} value={s}>{SLOT_LABEL[s]}</option>)}</select></Field>
+            <Button disabled={saving || !keep.some(Boolean)} onClick={() => void save()}><UtensilsCrossed aria-hidden className="size-4" />{saving ? 'Adding…' : `Add ${est.items.filter((_, i) => keep[i]).reduce((a, it) => a + Math.round(it.calories), 0)} kcal to today`}</Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function AiPlanTab({ today }: { today: string }) {
+  return (
+    <div className="grid gap-6 lg:grid-cols-3">
+      <FoodPlanCard today={today} />
+      <DescribeMealCard today={today} />
+    </div>
+  );
+}

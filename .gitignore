@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/playwright/.cache/
+.DS_Store
+.vscode/
+*.tsbuildinfo
+.data/

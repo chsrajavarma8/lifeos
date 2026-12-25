@@ -1,0 +1,1499 @@
+// LIFEOS 2027 database schema.
+//
+// Conventions
+// - Every user-owned row has `userId` and is deleted with its user (onDelete: Cascade).
+// - Instants are `DateTime` (stored as UTC timestamptz).
+// - Daily records also store `date` (@db.Date): the user's LOCAL calendar date at the time of logging.
+// - Tracked records carry `source` (manual | google | import | device | demo).
+// - Money is integer minor units (paise for INR) in `*Minor` columns, with an ISO currency code.
+// - Rows with `userId = null` in Exercise / FoodItem are shared seed data (read-only to users).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Source {
+  manual
+  google
+  import
+  device
+  demo
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  POSTPONED
+}
+
+enum EventCategory {
+  COLLEGE
+  PERSONAL
+  HEALTH
+  GYM
+  WORK
+  MEETINGS
+  REMINDERS
+  IMPORTANT_DATES
+}
+
+enum EventStatus {
+  CONFIRMED
+  TENTATIVE
+  CANCELLED
+}
+
+enum GoogleAccountStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum IntegrationProvider {
+  GEMINI
+  USDA_FDC
+  GOOGLE_OAUTH
+}
+
+enum SyncKind {
+  FULL
+  INCREMENTAL
+}
+
+enum SyncStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+enum ProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUPERSEDED
+}
+
+enum ProposalKind {
+  DAY_PLAN
+  WEEK_PLAN
+  ONBOARDING_WEEK
+  WORKOUT_PLAN
+  MEAL_PLAN
+  STUDY_PLAN
+  TASKS
+  CALENDAR_WRITE
+}
+
+enum ProposalOrigin {
+  SCHEDULER
+  AI
+  USER
+}
+
+enum BlockKind {
+  CLASS
+  EVENT
+  SLEEP
+  MEAL
+  STUDY
+  REVISION
+  WORK
+  TASK
+  FITNESS
+  HABIT
+  BREAK
+  PERSONAL
+  BUFFER
+}
+
+enum ReminderCategory {
+  WATER
+  FOOD
+  WALKING
+  GYM
+  SLEEP
+  STUDY
+  TASKS
+  MEETINGS
+  MEDICINES
+  IMPORTANT_DATES
+}
+
+enum DeliveryChannel {
+  IN_APP
+  PUSH
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum ActivityType {
+  WALK
+  RUN
+  CYCLE
+  SWIM
+  SPORT
+  OTHER
+}
+
+enum ExerciseCategory {
+  CHEST
+  BACK
+  SHOULDERS
+  BICEPS
+  TRICEPS
+  LEGS
+  ABS
+  CARDIO
+  FULL_BODY
+  STRETCHING
+  YOGA
+}
+
+enum WorkoutStatus {
+  PLANNED
+  COMPLETED
+  SKIPPED
+}
+
+enum MealSlot {
+  BREAKFAST
+  MORNING_SNACK
+  LUNCH
+  EVENING_SNACK
+  DINNER
+}
+
+enum GoalCategory {
+  ACADEMIC
+  CAREER
+  FITNESS
+  FINANCIAL
+  PERSONAL
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum GoalProgressMode {
+  MANUAL
+  MILESTONES
+  HABIT
+  TASKS
+  METRIC
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  CANCELLED
+}
+
+enum WorkStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  DONE
+}
+
+enum ProjectKind {
+  COURSE
+  PERSONAL
+  CODING
+  DATA_SCIENCE
+}
+
+enum StudyKind {
+  STUDY
+  REVISION
+  CODING_PRACTICE
+  DATA_SCIENCE
+  READING
+}
+
+enum ApplicationStage {
+  WISHLIST
+  APPLIED
+  ASSESSMENT
+  INTERVIEW
+  OFFER
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum CertificationStatus {
+  PLANNED
+  IN_PROGRESS
+  EARNED
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum BillFrequency {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum ImportantDateKind {
+  BIRTHDAY
+  ANNIVERSARY
+  COLLEGE
+  PERSONAL
+  FINANCIAL
+  HEALTH
+  FITNESS
+  DEADLINE
+  OTHER
+}
+
+enum AiRole {
+  user
+  assistant
+  tool
+}
+
+enum ReviewKind {
+  WEEKLY
+  MONTHLY
+}
+
+// ───────────────────────────── Identity ─────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions          Session[]
+  profile           Profile?
+  preferences       Preferences?
+  onboarding        OnboardingState?
+  googleAccount     GoogleAccount?
+  syncedCalendars   SyncedCalendar[]
+  calendarEvents    CalendarEvent[]
+  syncLogs          SyncLog[]
+  tasks             Task[]
+  planProposals     PlanProposal[]
+  planBlocks        PlanBlock[]
+  reminders         Reminder[]
+  reminderDeliveries ReminderDelivery[]
+  pushSubscriptions PushSubscription[]
+  bodyMetrics       BodyMetric[]
+  wellnessLogs      WellnessLog[]
+  sleepLogs         SleepLog[]
+  waterLogs         WaterLog[]
+  activitySessions  ActivitySession[]
+  dailySteps        DailySteps[]
+  exercises         Exercise[]
+  routines          Routine[]
+  routineExercises  RoutineExercise[]
+  workouts          Workout[]
+  workoutSets       WorkoutSet[]
+  foodItems         FoodItem[]
+  meals             Meal[]
+  mealItems         MealItem[]
+  mealPlans         MealPlan[]
+  mealPlanItems     MealPlanItem[]
+  groceryItems      GroceryItem[]
+  habits            Habit[]
+  habitPauses       HabitPause[]
+  habitLogs         HabitLog[]
+  goals             Goal[]
+  goalMilestones    GoalMilestone[]
+  courses           Course[]
+  classSessions     ClassSession[]
+  attendanceNotes   AttendanceNote[]
+  exams             Exam[]
+  assignments       Assignment[]
+  projects          Project[]
+  studySessions     StudySession[]
+  roadmaps          Roadmap[]
+  roadmapSteps      RoadmapStep[]
+  applications      InternshipApplication[]
+  certifications    Certification[]
+  interviewPreps    InterviewPrep[]
+  transactions      Transaction[]
+  budgets           Budget[]
+  savingsGoals      SavingsGoal[]
+  recurringBills    RecurringBill[]
+  importantDates    ImportantDate[]
+  aiConversations   AiConversation[]
+  aiMessages        AiMessage[]
+  auditLogs         AuditLog[]
+  reviews           Review[]
+  integrationSecrets IntegrationSecret[]
+  thoughtNotes       ThoughtNote[]
+  deviceTokens       DeviceToken[]
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the opaque session token. The raw token only lives in the httpOnly cookie.
+  tokenHash  String   @unique
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Profile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String?
+  age       Int?
+  heightCm  Float?
+  timeZone  String   @default("Asia/Kolkata")
+  language  String   @default("en")
+  currency  String   @default("INR")
+  updatedAt DateTime @updatedAt
+}
+
+model Preferences {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Targets: null until the user sets them, so no score is invented.
+  waterTargetMl        Int?
+  glassSizeMl          Int      @default(250)
+  sleepTargetMin       Int?
+  stepsTarget          Int?
+  activeMinutesTarget  Int?
+  weeklyWorkoutsTarget Int?
+  studyMinutesPerWeek  Int?
+  calorieTarget        Int?
+  proteinTargetG       Int?
+  // Routine ('HH:mm' local times)
+  wakeTime             String?
+  sleepTime            String?
+  workStart            String?
+  workEnd              String?
+  workDays             Int[]    @default([])
+  /// ISO weekday the calendar week starts on: 7 = Sunday (default), 1 = Monday.
+  weekStart            Int      @default(7)
+  preferredWorkoutTime String?
+  mealTimes            Json?
+  freeTime             Json?
+  // Health & fitness context
+  fitnessGoal          String?
+  fitnessLevel         String?
+  experience           String?
+  equipment            String[] @default([])
+  gymAccess            Boolean?
+  recoveryNeeds        String?
+  walkingPreference    String?
+  diet                 String?
+  foodRestrictions     String[] @default([])
+  foodBudgetMinor      Int?
+  healthConsiderations String?
+  // Habits & growth
+  personalDevelopment  String?
+  // Notifications
+  notificationsEnabled Boolean  @default(false)
+  quietHoursRespect    Boolean  @default(true)
+  // AI
+  aiConsentAt          DateTime?
+  aiExcludeHealth      Boolean  @default(false)
+  aiExcludeFinance     Boolean  @default(false)
+  /// Local Ollama model for notes, suggestions and planning (Gemini is used only for health and food).
+  ollamaModel          String?
+  // Look and feel
+  animationsEnabled    Boolean  @default(true)
+  // Reminders (shown as desktop notifications while LIFEOS is open)
+  eventReminderMin     Int?     @default(10)
+  waterReminderMin     Int?
+  // Weather widget
+  weatherCity          String   @default("Visakhapatnam")
+  weatherLat           Float?
+  weatherLon           Float?
+  updatedAt            DateTime @updatedAt
+}
+
+model OnboardingState {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentStep    Int       @default(0)
+  completedSteps String[]  @default([])
+  skippedSteps   String[]  @default([])
+  answers        Json      @default("{}")
+  completedAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+}
+
+// ───────────────────────────── Google Calendar ─────────────────────────────
+
+model GoogleAccount {
+  id                  String              @id @default(cuid())
+  userId              String              @unique
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleSub           String
+  email               String?
+  /// AES-256-GCM ciphertext (iv:tag:data, base64). Never returned by the API or exported.
+  accessTokenEnc      String?
+  refreshTokenEnc     String?
+  accessTokenExpiresAt DateTime?
+  scopes              String[]            @default([])
+  status              GoogleAccountStatus @default(ACTIVE)
+  lastError           String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  calendars           SyncedCalendar[]
+}
+
+model SyncedCalendar {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleAccountId  String
+  googleAccount    GoogleAccount   @relation(fields: [googleAccountId], references: [id], onDelete: Cascade)
+  googleCalendarId String
+  summary          String
+  colorHex         String?
+  timeZone         String?
+  accessRole       String?
+  primary          Boolean         @default(false)
+  selected         Boolean         @default(false)
+  category         EventCategory   @default(PERSONAL)
+  syncToken        String?
+  lastSyncedAt     DateTime?
+  createdAt        DateTime        @default(now())
+  events           CalendarEvent[]
+  syncLogs         SyncLog[]
+
+  @@unique([googleAccountId, googleCalendarId])
+  @@index([userId])
+}
+
+model CalendarEvent {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  syncedCalendarId String?
+  syncedCalendar   SyncedCalendar? @relation(fields: [syncedCalendarId], references: [id], onDelete: Cascade)
+  googleEventId    String?
+  /// For instances of a recurring Google event: the master event id.
+  recurringEventId String?
+  originalStartAt  DateTime?
+  etag             String?
+  title            String
+  description      String?
+  location         String?
+  category         EventCategory   @default(PERSONAL)
+  status           EventStatus     @default(CONFIRMED)
+  allDay           Boolean         @default(false)
+  /// Timed events: UTC instants. All-day events: UTC midnight of the local start date / exclusive end date.
+  startAt          DateTime
+  endAt            DateTime
+  /// Local dates for all-day events (end exclusive, as in Google).
+  startDate        DateTime?       @db.Date
+  endDate          DateTime?       @db.Date
+  timeZone         String?
+  /// RRULE/EXDATE lines for local recurring events.
+  recurrence       String[]        @default([])
+  isBusy           Boolean         @default(true)
+  source           Source          @default(manual)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([syncedCalendarId, googleEventId])
+  @@index([userId, startAt])
+  @@index([userId, endAt])
+}
+
+model SyncLog {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  syncedCalendarId String?
+  syncedCalendar   SyncedCalendar? @relation(fields: [syncedCalendarId], references: [id], onDelete: SetNull)
+  kind             SyncKind
+  status           SyncStatus      @default(RUNNING)
+  added            Int             @default(0)
+  updated          Int             @default(0)
+  removed          Int             @default(0)
+  errorCode        String?
+  message          String?
+  startedAt        DateTime        @default(now())
+  finishedAt       DateTime?
+
+  @@index([userId, startedAt])
+}
+
+// ───────────────────────────── Planning ─────────────────────────────
+
+model Task {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  notes         String?
+  status        TaskStatus  @default(NOT_STARTED)
+  /// 1 = high, 2 = medium, 3 = low
+  priority      Int         @default(2)
+  /// Position 1-3 among the day's top priorities, or null.
+  topRank       Int?
+  date          DateTime?   @db.Date
+  dueAt         DateTime?
+  estimateMin   Int?
+  category      String?
+  goalId        String?
+  goal          Goal?       @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  postponedFrom DateTime?   @db.Date
+  completedAt   DateTime?
+  source        Source      @default(manual)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  blocks        PlanBlock[]
+
+  @@index([userId, date])
+  @@index([userId, status])
+}
+
+model PlanProposal {
+  id          String         @id @default(cuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        ProposalKind
+  origin      ProposalOrigin @default(SCHEDULER)
+  status      ProposalStatus @default(PENDING)
+  title       String
+  summary     String?
+  rangeStart  DateTime       @db.Date
+  rangeEnd    DateTime       @db.Date
+  /// The exact changes the user sees before approving.
+  payload     Json
+  decidedAt   DateTime?
+  createdAt   DateTime       @default(now())
+  blocks      PlanBlock[]
+
+  @@index([userId, status])
+  @@index([userId, rangeStart])
+}
+
+model PlanBlock {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  proposalId String?
+  proposal   PlanProposal? @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  /// Only active blocks are part of the user's plan; blocks of a pending proposal are inactive.
+  active     Boolean       @default(false)
+  date       DateTime      @db.Date
+  startAt    DateTime
+  endAt      DateTime
+  kind       BlockKind
+  title      String
+  taskId     String?
+  task       Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  locked     Boolean       @default(false)
+  source     Source        @default(manual)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([userId, date])
+}
+
+model Reminder {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     ReminderCategory
+  title        String
+  note         String?
+  /// Local 'HH:mm' times for each day the rule fires.
+  times        String[]           @default([])
+  /// ISO weekdays (1-7); empty = every day.
+  daysOfWeek   Int[]              @default([])
+  /// One-off reminders.
+  onceAt       DateTime?
+  /// For interval rules (e.g. water every 90 minutes inside waking hours).
+  intervalMin  Int?
+  windowStart  String?
+  windowEnd    String?
+  timeZone     String
+  enabled      Boolean            @default(true)
+  pushEnabled  Boolean            @default(false)
+  respectSleep Boolean            @default(true)
+  snoozedUntil DateTime?
+  nextRunAt    DateTime?
+  lastRunAt    DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  deliveries   ReminderDelivery[]
+
+  @@index([userId])
+  @@index([enabled, nextRunAt])
+}
+
+model ReminderDelivery {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminderId   String
+  reminder     Reminder        @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  scheduledFor DateTime
+  channel      DeliveryChannel
+  status       DeliveryStatus  @default(PENDING)
+  error        String?
+  sentAt       DateTime?
+  readAt       DateTime?
+  createdAt    DateTime        @default(now())
+
+  /// Idempotency: one delivery per reminder, slot and channel, even across restarts.
+  @@unique([reminderId, scheduledFor, channel])
+  @@index([userId, scheduledFor])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ───────────────────────────── Health ─────────────────────────────
+
+model BodyMetric {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  measuredAt  DateTime
+  weightKg    Float?
+  heightCm    Float?
+  restingHr   Int?
+  systolic    Int?
+  diastolic   Int?
+  notes       String?
+  source      Source   @default(manual)
+  createdAt   DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model WellnessLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  loggedAt  DateTime
+  /// 1-5
+  energy    Int?
+  /// 1-5
+  mood      Int?
+  notes     String?
+  source    Source   @default(manual)
+  createdAt DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model SleepLog {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Local date of waking up.
+  date        DateTime @db.Date
+  bedtimeAt   DateTime
+  wakeAt      DateTime
+  durationMin Int
+  /// 1-5
+  quality     Int?
+  notes       String?
+  source      Source   @default(manual)
+  createdAt   DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model WaterLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  loggedAt  DateTime
+  amountMl  Int
+  source    Source   @default(manual)
+  createdAt DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model ActivitySession {
+  id           String       @id @default(cuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date         DateTime     @db.Date
+  type         ActivityType @default(WALK)
+  startedAt    DateTime
+  durationMin  Int
+  distanceKm   Float?
+  steps        Int?
+  /// Always an estimate.
+  caloriesEst  Int?
+  notes        String?
+  source       Source       @default(manual)
+  createdAt    DateTime     @default(now())
+
+  @@index([userId, date])
+}
+
+model DailySteps {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  steps         Int
+  activeMinutes Int?
+  /// From Apple Health or the iPhone Shortcut; null when the device didn't report it.
+  activeEnergyKcal Float?
+  distanceKm       Float?
+  flightsClimbed   Int?
+  source        Source   @default(manual)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, date, source])
+  @@index([userId, date])
+}
+
+// ───────────────────────────── Fitness ─────────────────────────────
+
+model Exercise {
+  id          String           @id @default(cuid())
+  /// null = built-in library
+  userId      String?
+  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  category    ExerciseCategory
+  equipment   String?
+  description String?
+  /// e.g. 'reps', 'time', 'distance'
+  measure     String           @default("reps")
+  createdAt   DateTime         @default(now())
+  routineItems RoutineExercise[]
+  sets        WorkoutSet[]
+
+  @@index([userId])
+  @@index([category])
+}
+
+model Routine {
+  id         String            @id @default(cuid())
+  userId     String
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  notes      String?
+  daysOfWeek Int[]             @default([])
+  source     Source            @default(manual)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+  exercises  RoutineExercise[]
+  workouts   Workout[]
+
+  @@index([userId])
+}
+
+model RoutineExercise {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routineId         String
+  routine           Routine  @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  exerciseId        String
+  exercise          Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  position          Int
+  targetSets        Int?
+  targetReps        Int?
+  targetWeightKg    Float?
+  targetDurationSec Int?
+  restSec           Int?
+
+  @@index([routineId])
+  @@index([userId])
+}
+
+model Workout {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime      @db.Date
+  title       String
+  routineId   String?
+  routine     Routine?      @relation(fields: [routineId], references: [id], onDelete: SetNull)
+  status      WorkoutStatus @default(COMPLETED)
+  isRestDay   Boolean       @default(false)
+  startedAt   DateTime?
+  durationMin Int?
+  /// Always an estimate.
+  caloriesEst Int?
+  notes       String?
+  source      Source        @default(manual)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  sets        WorkoutSet[]
+
+  @@index([userId, date])
+}
+
+model WorkoutSet {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workoutId   String
+  workout     Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  exerciseId  String
+  exercise    Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  setIndex    Int
+  reps        Int?
+  weightKg    Float?
+  durationSec Int?
+  distanceKm  Float?
+  completed   Boolean  @default(true)
+
+  @@index([workoutId])
+  @@index([userId, exerciseId])
+}
+
+// ───────────────────────────── Nutrition ─────────────────────────────
+
+model FoodItem {
+  id           String         @id @default(cuid())
+  /// null = built-in seed
+  userId       String?
+  user         User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  servingDesc  String
+  servingGrams Float?
+  calories     Float
+  proteinG     Float
+  carbsG       Float
+  fatG         Float
+  fibreG       Float
+  /// Where the values come from, e.g. 'IFCT 2017 (approx.)' or 'USDA FDC #12345'.
+  valueSource  String
+  isEstimated  Boolean        @default(true)
+  fdcId        Int?
+  tags         String[]       @default([])
+  source       Source         @default(manual)
+  createdAt    DateTime       @default(now())
+  mealItems    MealItem[]
+  planItems    MealPlanItem[]
+
+  @@index([userId])
+  @@index([name])
+}
+
+model Meal {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime   @db.Date
+  slot      MealSlot
+  eatenAt   DateTime?
+  notes     String?
+  source    Source     @default(manual)
+  createdAt DateTime   @default(now())
+  items     MealItem[]
+
+  @@index([userId, date])
+}
+
+model MealItem {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mealId     String
+  meal       Meal      @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  foodItemId String?
+  foodItem   FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+  name       String
+  servings   Float
+  // Snapshot of estimated nutrition at log time.
+  calories   Float
+  proteinG   Float
+  carbsG     Float
+  fatG       Float
+  fibreG     Float
+
+  @@index([mealId])
+  @@index([userId])
+}
+
+model MealPlan {
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weekStart  DateTime       @db.Date
+  active     Boolean        @default(false)
+  proposalId String?
+  createdAt  DateTime       @default(now())
+  items      MealPlanItem[]
+  groceries  GroceryItem[]
+
+  @@index([userId, weekStart])
+}
+
+model MealPlanItem {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mealPlanId String
+  mealPlan   MealPlan  @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+  date       DateTime  @db.Date
+  slot       MealSlot
+  foodItemId String?
+  foodItem   FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+  name       String
+  servings   Float     @default(1)
+
+  @@index([mealPlanId])
+  @@index([userId, date])
+}
+
+model GroceryItem {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mealPlanId String?
+  mealPlan   MealPlan? @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+  name       String
+  quantity   String?
+  checked    Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// ───────────────────────────── Habits & goals ─────────────────────────────
+
+model Habit {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  icon        String?
+  color       String?
+  /// ISO weekdays 1-7
+  daysOfWeek  Int[]        @default([1, 2, 3, 4, 5, 6, 7])
+  targetCount Int          @default(1)
+  startDate   DateTime     @db.Date
+  paused      Boolean      @default(false)
+  archivedAt  DateTime?
+  goalId      String?
+  goal        Goal?        @relation("GoalHabits", fields: [goalId], references: [id], onDelete: SetNull)
+  source      Source       @default(manual)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  pauses      HabitPause[]
+  logs        HabitLog[]
+
+  @@index([userId])
+}
+
+model HabitPause {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  habitId   String
+  habit     Habit     @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  startDate DateTime  @db.Date
+  /// Inclusive; null while paused.
+  endDate   DateTime? @db.Date
+
+  @@index([habitId])
+}
+
+model HabitLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  habitId   String
+  habit     Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  count     Int      @default(1)
+  completed Boolean  @default(true)
+  note      String?
+  source    Source   @default(manual)
+  createdAt DateTime @default(now())
+
+  @@unique([habitId, date])
+  @@index([userId, date])
+}
+
+model Goal {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     GoalCategory
+  title        String
+  description  String?
+  status       GoalStatus       @default(ACTIVE)
+  targetDate   DateTime?        @db.Date
+  progressMode GoalProgressMode @default(MANUAL)
+  manualPercent Int?
+  /// For METRIC goals, e.g. 'weightKg', 'savingsMinor', 'studyMinutes', 'steps'.
+  metricKey    String?
+  startValue   Float?
+  targetValue  Float?
+  savingsGoalId String?
+  source       Source           @default(manual)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  milestones   GoalMilestone[]
+  habits       Habit[]          @relation("GoalHabits")
+  tasks        Task[]
+
+  @@index([userId])
+}
+
+model GoalMilestone {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalId      String
+  goal        Goal      @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  title       String
+  dueDate     DateTime? @db.Date
+  position    Int       @default(0)
+  completedAt DateTime?
+
+  @@index([goalId])
+  @@index([userId])
+}
+
+// ───────────────────────────── Study & career ─────────────────────────────
+
+model Course {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  code       String?
+  instructor String?
+  color      String?
+  term       String?
+  source     Source           @default(manual)
+  createdAt  DateTime         @default(now())
+  classes    ClassSession[]
+  attendance AttendanceNote[]
+  exams      Exam[]
+  assignments Assignment[]
+  studySessions StudySession[]
+
+  @@index([userId])
+}
+
+model ClassSession {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  /// ISO weekday 1-7
+  weekday   Int
+  startTime String
+  endTime   String
+  location  String?
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+
+  @@index([userId])
+}
+
+model AttendanceNote {
+  id       String           @id @default(cuid())
+  userId   String
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId String
+  course   Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  date     DateTime         @db.Date
+  status   AttendanceStatus
+  note     String?
+
+  @@unique([courseId, date])
+  @@index([userId, date])
+}
+
+model Exam {
+  id       String    @id @default(cuid())
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId String?
+  course   Course?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  title    String
+  date     DateTime  @db.Date
+  startAt  DateTime?
+  location String?
+  syllabus String?
+  source   Source    @default(manual)
+
+  @@index([userId, date])
+}
+
+model Assignment {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId    String?
+  course      Course?    @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  title       String
+  dueAt       DateTime
+  status      WorkStatus @default(NOT_STARTED)
+  estimateMin Int?
+  notes       String?
+  source      Source     @default(manual)
+
+  @@index([userId, dueAt])
+}
+
+model Project {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  kind        ProjectKind @default(PERSONAL)
+  status      WorkStatus  @default(NOT_STARTED)
+  startDate   DateTime?   @db.Date
+  dueDate     DateTime?   @db.Date
+  url         String?
+  source      Source      @default(manual)
+  createdAt   DateTime    @default(now())
+
+  @@index([userId])
+}
+
+model StudySession {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime  @db.Date
+  startedAt   DateTime
+  durationMin Int
+  kind        StudyKind @default(STUDY)
+  courseId    String?
+  course      Course?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  topic       String?
+  notes       String?
+  source      Source    @default(manual)
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, date])
+}
+
+model Roadmap {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  area        String?
+  description String?
+  createdAt   DateTime      @default(now())
+  steps       RoadmapStep[]
+
+  @@index([userId])
+}
+
+model RoadmapStep {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roadmapId   String
+  roadmap     Roadmap   @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  title       String
+  position    Int
+  resourceUrl String?
+  completedAt DateTime?
+
+  @@index([roadmapId])
+  @@index([userId])
+}
+
+model InternshipApplication {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company    String
+  role       String
+  location   String?
+  stage      ApplicationStage @default(WISHLIST)
+  appliedOn  DateTime?        @db.Date
+  nextStepAt DateTime?
+  url        String?
+  notes      String?
+  source     Source           @default(manual)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  preps      InterviewPrep[]
+
+  @@index([userId])
+}
+
+model Certification {
+  id            String              @id @default(cuid())
+  userId        String
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  issuer        String?
+  status        CertificationStatus @default(PLANNED)
+  targetDate    DateTime?           @db.Date
+  earnedOn      DateTime?           @db.Date
+  credentialUrl String?
+
+  @@index([userId])
+}
+
+model InterviewPrep {
+  id              String                 @id @default(cuid())
+  userId          String
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applicationId   String?
+  application     InternshipApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  topic           String
+  kind            String?
+  /// 1-5
+  confidence      Int?
+  lastPracticedOn DateTime?              @db.Date
+  notes           String?
+
+  @@index([userId])
+}
+
+// ───────────────────────────── Finance ─────────────────────────────
+
+model Transaction {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date            DateTime        @db.Date
+  type            TransactionType
+  amountMinor     Int
+  currency        String          @default("INR")
+  category        String
+  description     String?
+  recurringBillId String?
+  recurringBill   RecurringBill?  @relation(fields: [recurringBillId], references: [id], onDelete: SetNull)
+  importBatchId   String?
+  source          Source          @default(manual)
+  createdAt       DateTime        @default(now())
+
+  @@index([userId, date])
+}
+
+model Budget {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// First day of the month.
+  month      DateTime @db.Date
+  /// 'ALL' for the overall monthly budget.
+  category   String   @default("ALL")
+  limitMinor Int
+  currency   String   @default("INR")
+
+  @@unique([userId, month, category])
+}
+
+model SavingsGoal {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  targetMinor Int
+  savedMinor  Int       @default(0)
+  currency    String    @default("INR")
+  targetDate  DateTime? @db.Date
+  color       String?
+  source      Source    @default(manual)
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model RecurringBill {
+  id             String        @id @default(cuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  amountMinor    Int
+  currency       String        @default("INR")
+  frequency      BillFrequency @default(MONTHLY)
+  nextDueDate    DateTime      @db.Date
+  category       String?
+  isSubscription Boolean       @default(false)
+  remindDaysBefore Int?
+  active         Boolean       @default(true)
+  source         Source        @default(manual)
+  createdAt      DateTime      @default(now())
+  transactions   Transaction[]
+
+  @@index([userId, nextDueDate])
+}
+
+// ───────────────────────────── Misc ─────────────────────────────
+
+model ImportantDate {
+  id           String            @id @default(cuid())
+  userId       String
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  date         DateTime          @db.Date
+  kind         ImportantDateKind @default(OTHER)
+  recursYearly Boolean           @default(false)
+  notes        String?
+  source       Source            @default(manual)
+  createdAt    DateTime          @default(now())
+
+  @@index([userId, date])
+}
+
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  messages  AiMessage[]
+
+  @@index([userId, createdAt])
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           AiRole
+  content        String
+  /// Tool calls made and records used to answer, shown to the user.
+  toolCalls      Json?
+  sources        Json?
+  proposalId     String?
+  tokensIn       Int?
+  tokensOut      Int?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// e.g. 'auth.login', 'proposal.approve', 'data.delete_all'. Never contains health/finance values.
+  action    String
+  entity    String?
+  entityId  String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Review {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        ReviewKind
+  periodStart DateTime   @db.Date
+  answers     Json
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([userId, kind, periodStart])
+}
+
+/// API keys and OAuth client secrets entered in Settings. The secret is AES-256-GCM ciphertext; it is never
+/// returned by the API, logged or exported. `hint` is the last 4 characters, for display only.
+model IntegrationSecret {
+  id        String              @id @default(cuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  IntegrationProvider
+  secretEnc String
+  hint      String
+  /// Non-secret settings, e.g. the Gemini model id or the Google OAuth client id.
+  config    Json                @default("{}")
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@unique([userId, provider])
+}
+
+enum AiJobStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// "Clear your mind" notebook. A note is never edited: only created (and deleted, if the user wants).
+/// The local model rewrites it in clear English and summarises it; the original is always kept.
+model ThoughtNote {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body       String
+  polished   String?
+  summary    String?
+  mood       String?
+  aiStatus   AiJobStatus @default(PENDING)
+  aiModel    String?
+  aiError    String?
+  createdAt  DateTime    @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// A token an iPhone Shortcut uses to send steps and active energy. Only its SHA-256 hash is stored.
+model DeviceToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}

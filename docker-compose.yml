@@ -1,0 +1,38 @@
+# Local development: `docker compose up -d db` then `npm run dev`.
+# Full production-like stack: `docker compose --profile app up --build`.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lifeos
+      POSTGRES_PASSWORD: lifeos
+      POSTGRES_DB: lifeos
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lifeos -d lifeos']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    profiles: ['app']
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://lifeos:lifeos@db:5432/lifeos?schema=public
+      APP_URL: http://localhost:8080
+      PORT: 8080
+    ports:
+      - '127.0.0.1:8080:8080'
+
+volumes:
+  pgdata:

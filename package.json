@@ -1,0 +1,47 @@
+{
+  "name": "lifeos",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c magenta,cyan \"npm run dev -w @lifeos/api\" \"npm run dev -w @lifeos/web\"",
+    "build": "npm run build -w @lifeos/api && npm run build -w @lifeos/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @lifeos/web",
+    "db:up": "docker compose up -d db",
+    "db:migrate": "npm run db:migrate -w @lifeos/api",
+    "db:deploy": "npm run db:deploy -w @lifeos/api",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "db:local": "node scripts/local-db.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "concurrently": "^10.1.0",
+    "embedded-postgres": "^17.12.0-beta.19",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^3.2.7"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "esbuild@0.28.2": true,
+    "prisma@6.19.3": true,
+    "@embedded-postgres/windows-x64@17.12.0-beta.19": true
+  }
+}
