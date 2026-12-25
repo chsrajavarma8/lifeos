@@ -277,7 +277,7 @@ export function PlannerPage() {
           </Card>
 
           <Card title="To-do" icon={<ListTodo className="size-5" />} accent="productivity" info={PRODUCTIVITY_FORMULA}
-            action={score !== null ? <Ring value={score} label="Productivity" size={44} thickness={6} className="[&_figcaption]:hidden" /> : undefined}>
+            action={score !== null ? <Ring value={score} label="Productivity" size={44} thickness={6} className="[&_[data-caption]]:hidden" /> : undefined}>
             <form className="mb-3 flex gap-2" onSubmit={async (e) => {
               e.preventDefault();
               const f = e.currentTarget;

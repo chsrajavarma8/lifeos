@@ -31,7 +31,7 @@ export function Ring({ value, label, color = 'productivity', size = 120, thickne
   const text = value === null ? 'No data yet' : `${Math.round(pct)}%`;
   const shown = value === null && size < 64 ? '–' : text;
   return (
-    <figure className={cx('flex flex-col items-center gap-2', className)} role="img" aria-label={`${label}: ${text}${caption ? `, ${caption}` : ''}`}>
+    <div className={cx('flex flex-col items-center gap-2', className)} role="img" aria-label={`${label}: ${text}${caption ? `, ${caption}` : ''}`}>
       <div className="relative" style={{ width: size, height: size }}>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E2E8F0" strokeWidth={thickness}
@@ -58,10 +58,10 @@ export function Ring({ value, label, color = 'productivity', size = 120, thickne
           </span>
         </span>
       </div>
-      {!hideLabel && <figcaption aria-hidden className="text-center">
+      {!hideLabel && <span data-caption aria-hidden className="text-center">
         <span className="block text-sm font-semibold text-ink">{label}</span>
         {caption && <span className="block text-xs text-ink-muted">{caption}</span>}
-      </figcaption>}
-    </figure>
+      </span>}
+    </div>
   );
 }

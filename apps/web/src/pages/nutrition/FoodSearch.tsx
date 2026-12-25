@@ -101,7 +101,7 @@ export function FoodSearch({ onAdd, addLabel = 'Add' }: { onAdd: (c: FoodChoice,
         )}
         {shown.map((r) => (
           <li key={r.key} className="flex min-h-12 items-center gap-2 px-3 py-1.5">
-            <span aria-label={r.veg === null ? undefined : r.veg ? 'Vegetarian' : 'Non-vegetarian'} className={cx('size-2.5 shrink-0 rounded-sm border', r.veg === null ? 'border-ink-faint' : r.veg ? 'border-[#15803d] bg-[#16a34a]' : 'border-[#b91c1c] bg-[#dc2626]')} />
+            <span role={r.veg === null ? undefined : 'img'} aria-label={r.veg === null ? undefined : r.veg ? 'Vegetarian' : 'Non-vegetarian'} className={cx('size-2.5 shrink-0 rounded-sm border', r.veg === null ? 'border-ink-faint' : r.veg ? 'border-[#15803d] bg-[#16a34a]' : 'border-[#b91c1c] bg-[#dc2626]')} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium text-ink">{r.name}</span>
               <span className="block truncate text-xs text-ink-muted">

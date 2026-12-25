@@ -86,11 +86,14 @@ export function CalendarViews({ tz, today }: { tz: string; today: LocalDate }) {
               const isSel = d === selected;
               return (
                 <button key={d} type="button" onClick={() => pick(d)} aria-pressed={isSel}
-                  aria-label={`${dt.toFormat('cccc d LLLL')}${isToday ? ', today' : ''}, ${items.length ? `${items.length} ${items.length === 1 ? 'event' : 'events'}` : 'no events'}`}
                   className={cx('flex min-h-14 flex-col items-center gap-1 border-white/60 p-1 text-left transition-colors hover:bg-white/50 sm:min-h-[6.5rem] sm:items-stretch sm:p-1.5',
                     i % 7 !== 0 && 'border-l', i >= 7 && 'border-t', !inMonth && 'bg-white/10', isSel && '!bg-white/75 ring-2 ring-inset ring-productivity-strong/50')}>
                   <span className={cx('grid size-7 place-items-center rounded-full text-sm font-semibold tabular-nums',
-                    isToday ? 'bg-productivity-strong text-white' : inMonth ? 'text-ink' : 'text-ink-faint')}>{dt.day}</span>
+                    isToday ? 'bg-productivity-strong text-white' : inMonth ? 'text-ink' : 'text-ink-faint')}>
+                    {/* The visible day number is part of the spoken name (voice control can say "click 29"). */}
+                    <span className="sr-only">{dt.toFormat('cccc')} </span>{dt.day}
+                    <span className="sr-only"> {dt.toFormat('LLLL')}{isToday ? ', today' : ''}, {items.length ? `${items.length} ${items.length === 1 ? 'event' : 'events'}` : 'no events'}</span>
+                  </span>
                   {/* Phones: dots. Larger screens: chips. */}
                   <span aria-hidden className="flex gap-0.5 sm:hidden">{items.slice(0, 3).map((o) => <span key={o.key} className={cx('size-1.5 rounded-full', styleOf(o).dot)} />)}</span>
                   <span aria-hidden className="hidden space-y-0.5 sm:block">

@@ -42,12 +42,13 @@ export function Meter({ value, color, label }: { value: number | null; color: st
 }
 
 /** A progress ring (SVG stroke; animates the dash offset only). `pct` null = no data, track only. */
-export function Ring({ pct, color, size = 76, stroke = 8, label, children }: { pct: number | null; color: string; size?: number; stroke?: number; label: string; children?: ReactNode }) {
+export function Ring({ pct, color, size = 76, stroke = 8, label, decorative, children }: { pct: number | null; color: string; size?: number; stroke?: number; label: string; decorative?: boolean; children?: ReactNode }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const v = pct === null ? 0 : Math.max(0, Math.min(100, pct));
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v)}>
+    <div className="relative shrink-0" style={{ width: size, height: size }}
+      {...(decorative ? { 'aria-hidden': true } : { role: 'meter', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v) })}>
       <svg aria-hidden width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth={stroke} />
         {pct !== null && v > 0 && (
@@ -728,7 +729,7 @@ export function HealthWidget({ date, water, steps, checklist, food, health, time
       <ul className="grid flex-1 grid-cols-2 content-center gap-3 sm:grid-cols-4">
         {rings.map((r) => (
           <li key={r.label}>
-            <button type="button" aria-label={`${r.label}: ${r.sub}. Show details`} aria-expanded={open === r.label} aria-describedby={open === r.label ? cardId : undefined}
+            <button type="button" aria-expanded={open === r.label} aria-describedby={open === r.label ? cardId : undefined}
               onPointerDown={(e) => { lastPointer.current = e.pointerType; }}
               onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(r.label, e.currentTarget, 120); }}
               onPointerLeave={(e) => { if (e.pointerType === 'mouse') hide(180); }}
@@ -736,11 +737,13 @@ export function HealthWidget({ date, water, steps, checklist, food, health, time
               onBlur={() => hide(120)}
               onClick={(e) => { if (lastPointer.current !== 'mouse') { if (open === r.label) setOpen(null); else show(r.label, e.currentTarget); } }}
               className="flex w-full flex-col items-center rounded-xl py-1 text-center transition-[background-color,transform] hover:bg-white/50 active:scale-95">
-              <Ring pct={r.pct} color={r.color} label={`${r.label}: ${r.sub}`}>
-                <span className="text-sm font-extrabold tabular-nums text-ink">{r.centre}</span>
+              {/* The button's name is its visible text (label, then value); the ring itself is decoration here. */}
+              <Ring pct={r.pct} color={r.color} label="" decorative>
+                <span aria-hidden className="text-sm font-extrabold tabular-nums text-ink">{r.centre}</span>
               </Ring>
               <span className="mt-1 text-xs font-semibold text-ink">{r.label}</span>
               <span className="text-[11px] tabular-nums text-ink-muted">{r.sub}</span>
+              <span className="sr-only">, show details</span>
             </button>
           </li>
         ))}

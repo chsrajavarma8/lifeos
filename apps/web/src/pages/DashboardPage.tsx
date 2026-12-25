@@ -8,7 +8,7 @@ import { useMe } from '../lib/auth';
 import { useNow } from '../lib/useNow';
 import { useApi } from '../lib/queries';
 import { todaySaver, type SavedResult } from '../lib/todaySaver';
-import { ErrorState, Loading, useToast } from '../components/ui';
+import { ErrorBoundary, ErrorState, Loading, cx, useToast } from '../components/ui';
 import {
   ChecklistWidget, FoodWidget, HealthWidget, ReadingWidget, StepsWidget, StreakBadge, TimetableWidget, TodoWidget, WalkingWidget, WaterWidget, WeatherWidget,
   type DashCheck, type DashFood, type DashHealth, type DashReading, type DashSteps, type DashStreak, type DashTask, type DashTimetableItem, type DashWalking, type DashWater, type DashWeather,
@@ -41,6 +41,11 @@ function Header({ tz, name, streak }: { tz: string; name: string | null | undefi
     </header>
   );
 }
+
+/** One card failing never hides the others. */
+const Safe = ({ name, className, children }: { name: string; className?: string; children: ReactNode }) => (
+  <div className={cx('min-w-0', className)}><ErrorBoundary name={name} compact>{children}</ErrorBoundary></div>
+);
 
 export function DashboardPage() {
   const me = useMe();
@@ -81,17 +86,37 @@ export function DashboardPage() {
       {header}
       {/* Small cards: four across on a wide screen (health and timetable take two), three on a laptop, two on a tablet. */}
       <div className="grid grid-flow-row-dense grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} timeZone={d.timeZone} className="sm:col-span-2" />
-        <WaterWidget date={d.date} water={d.water} />
-        <StepsWidget date={d.date} steps={d.steps} onChanged={refresh} />
-        <ChecklistWidget date={d.date} items={d.checklist} allNames={d.habitNames} onAdded={refresh} />
-        <TodoWidget date={d.date} tasks={d.tasks} onChanged={refresh}
-          setTasks={(fn) => qc.setQueryData<Dash>([dashUrl(d.date)], (old) => old && { ...old, tasks: fn(old.tasks) })} />
-        <WalkingWidget date={d.date} walking={d.walking} timeZone={d.timeZone} onChanged={refresh} />
-        <ReadingWidget date={d.date} reading={d.reading} onChanged={refresh} />
-        <TimetableWidget items={d.timetable} timeZone={d.timeZone} className="sm:col-span-2" />
-        <FoodWidget food={d.food} timeZone={d.timeZone} />
-        <WeatherWidget weather={d.weather} timeZone={d.timeZone} />
+        <Safe name="Health tracker" className="sm:col-span-2">
+          <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} timeZone={d.timeZone} />
+        </Safe>
+        <Safe name="Water">
+          <WaterWidget date={d.date} water={d.water} />
+        </Safe>
+        <Safe name="Steps">
+          <StepsWidget date={d.date} steps={d.steps} onChanged={refresh} />
+        </Safe>
+        <Safe name="Activities">
+          <ChecklistWidget date={d.date} items={d.checklist} allNames={d.habitNames} onAdded={refresh} />
+        </Safe>
+        <Safe name="To-do">
+          <TodoWidget date={d.date} tasks={d.tasks} onChanged={refresh}
+            setTasks={(fn) => qc.setQueryData<Dash>([dashUrl(d.date)], (old) => old && { ...old, tasks: fn(old.tasks) })} />
+        </Safe>
+        <Safe name="Walking">
+          <WalkingWidget date={d.date} walking={d.walking} timeZone={d.timeZone} onChanged={refresh} />
+        </Safe>
+        <Safe name="Reading">
+          <ReadingWidget date={d.date} reading={d.reading} onChanged={refresh} />
+        </Safe>
+        <Safe name="Timetable" className="sm:col-span-2">
+          <TimetableWidget items={d.timetable} timeZone={d.timeZone} />
+        </Safe>
+        <Safe name="Food today">
+          <FoodWidget food={d.food} timeZone={d.timeZone} />
+        </Safe>
+        <Safe name="Weather">
+          <WeatherWidget weather={d.weather} timeZone={d.timeZone} />
+        </Safe>
       </div>
     </div>
   );

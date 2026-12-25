@@ -16,3 +16,4 @@ export * from './FormFooter';
 export * from './RangePicker';
 export * from './Dropdown';
 export * from './Select';
+export * from './ErrorBoundary';

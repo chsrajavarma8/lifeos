@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const post = vi.fn();
-vi.mock('./api', () => ({ api: { post: (...a: unknown[]) => post(...a) }, readCsrfCookie: () => 'csrf' }));
-const { SAVE_DELAY_MS, todaySaver } = await import('./todaySaver');
+class ApiError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
+vi.mock('./api', () => ({ ApiError, api: { post: (...a: unknown[]) => post(...a) }, readCsrfCookie: () => 'csrf' }));
+const { RETRY_DELAYS_MS, SAVE_DELAY_MS, todaySaver } = await import('./todaySaver');
 
 const D = '2026-12-25';
 beforeEach(() => { vi.useFakeTimers(); post.mockReset(); todaySaver.reset(); });
@@ -41,8 +42,45 @@ describe('batched saving of quick taps', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('on failure: retries once, then shows the last saved state and a message', async () => {
-    post.mockRejectedValue(new Error('offline'));
+  it('offline: taps stay on screen (nothing undone), retried later and saved when the connection is back', async () => {
+    post.mockRejectedValue(new ApiError(0, 'network', 'Can’t reach the server.'));
+    const failed = vi.fn(); const saved = vi.fn();
+    todaySaver.configure({ onSaved: saved, onFailed: failed });
+    todaySaver.setWater(D, 500, 750);
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(todaySaver.water(D, 500)).toBe(750); // kept
+    expect(todaySaver.waiting).toBe(true);
+    expect(failed).not.toHaveBeenCalled();
+    // A later tap joins the same waiting batch.
+    todaySaver.setWater(D, 500, 1000);
+    post.mockReset();
+    post.mockImplementation(async (_u: string, b: { waterMl: number }) => ({ date: D, waterMl: b.waterMl, habits: [] }));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS + RETRY_DELAYS_MS[0]!);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![1]).toMatchObject({ waterMl: 1000 });
+    expect(todaySaver.waiting).toBe(false);
+    expect(saved).toHaveBeenCalled();
+  });
+
+  it('server errors are retried with growing waits, never lost', async () => {
+    post.mockRejectedValue(new ApiError(503, 'unavailable', 'Down'));
+    todaySaver.configure({ onSaved: () => undefined, onFailed: () => undefined });
+    todaySaver.setHabit(D, 'h1', { done: false }, { done: true });
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(post).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]!);
+    expect(post).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1]! - 1);
+    expect(post).toHaveBeenCalledTimes(4); // waits longer the second time
+    await vi.advanceTimersByTimeAsync(1);
+    expect(post).toHaveBeenCalledTimes(6);
+    expect(todaySaver.habit(D, 'h1', { done: false }).done).toBe(true);
+  });
+
+  it('rejected by the server (e.g. 400): retries once, then shows the last saved state and a message', async () => {
+    post.mockRejectedValue(new ApiError(400, 'bad_request', 'No'));
     const failed = vi.fn();
     todaySaver.configure({ onSaved: () => undefined, onFailed: failed });
     todaySaver.setWater(D, 500, 750);

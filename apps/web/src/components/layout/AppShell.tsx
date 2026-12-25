@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
+import { OfflineNotice } from './OfflineNotice';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { LogOut, MoreHorizontal } from 'lucide-react';
 import { en } from '../../i18n/en';
 import { useLogout, useMe } from '../../lib/auth';
@@ -85,8 +87,10 @@ export function AppShell() {
       </nav>
 
       <Reminders tz={me.data?.profile.timeZone ?? 'Asia/Kolkata'} />
+      <OfflineNotice />
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 pb-28 pt-5 focus:outline-none sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
-        <Outlet />
+        {/* A crash on one page shows a message there; moving to another page clears it. */}
+        <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>
       </main>
 
       {/* Mobile: a floating dock at the bottom, up to 4 main items plus More. */}
