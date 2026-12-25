@@ -11,6 +11,7 @@ import { WeatherError, weatherFor, type Weather } from '../services/weather';
 import { AppError } from '../lib/errors';
 import { scheduleOf } from './habits';
 import { healthSeries } from '../services/daily';
+import { classesInRange, eventsInRange, importantDatesInRange } from '../services/calendar';
 import { FOOD_PLAN_MARK } from './ai';
 
 /** A habit counts as the reading goal when its name starts with "Read" and it counts pages (target > 1). */
@@ -25,7 +26,7 @@ export async function buildDashboard(userId: string, date?: string) {
   const ctx = await userContext(userId);
   const day = date ?? ctx.today;
   const dbd = localDateToDbDate(day);
-  const [profile, prefs, meals, water, habits, week, walks, tasks, weight] = await Promise.all([
+  const [profile, prefs, meals, water, habits, week, walks, tasks, weight, events, classes, important] = await Promise.all([
     prisma.profile.findUnique({ where: { userId }, select: { name: true, heightCm: true, age: true } }),
     prisma.preferences.findUnique({ where: { userId }, select: { waterTargetMl: true, glassSizeMl: true, calorieTarget: true, proteinTargetG: true, stepsTarget: true } }),
     prisma.meal.findMany({ where: { userId, date: dbd }, include: { items: { select: { id: true, name: true, calories: true, proteinG: true, carbsG: true, fatG: true, fibreG: true } } }, orderBy: [{ eatenAt: 'asc' }, { createdAt: 'asc' }] }),
@@ -36,7 +37,15 @@ export async function buildDashboard(userId: string, date?: string) {
     prisma.activitySession.findMany({ where: { userId, date: dbd }, orderBy: { startedAt: 'asc' }, select: { id: true, type: true, startedAt: true, durationMin: true, distanceKm: true, caloriesEst: true } }),
     prisma.task.findMany({ where: { userId, date: dbd, status: { not: 'POSTPONED' } }, orderBy: [{ status: 'asc' }, { priority: 'desc' }, { createdAt: 'asc' }], take: 30, select: { id: true, title: true, status: true, priority: true } }),
     prisma.bodyMetric.findFirst({ where: { userId, weightKg: { not: null } }, orderBy: { measuredAt: 'desc' }, select: { weightKg: true, measuredAt: true } }),
+    // Today's timetable: calendar events, weekly classes and important dates.
+    eventsInRange(userId, ctx.timeZone, day, day),
+    classesInRange(userId, ctx.timeZone, day, day),
+    importantDatesInRange(userId, ctx.timeZone, day, day),
   ]);
+  const timetable = [...important, ...events, ...classes]
+    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start))
+    .slice(0, 40)
+    .map((e) => ({ key: e.key, kind: e.kind, title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location }));
   const todayHealth = week.at(-1)!;
   const due = habits.filter((h) => { if (h.paused) return false; const s = scheduleOf(h); return isScheduledOn(day, s) && !isPausedOn(day, s.pauses); });
   const reading = due.find(isReadingHabit) ?? null;
@@ -77,6 +86,7 @@ export async function buildDashboard(userId: string, date?: string) {
       bmi: bmi(weight?.weightKg ?? null, profile?.heightCm ?? null, profile?.age ?? null),
       weekWaterMl: week.map((d) => ({ date: d.date, ml: d.waterMl })),
     },
+    timetable,
     weather,
   };
 }

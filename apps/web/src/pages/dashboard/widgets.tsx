@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { DateTime } from 'luxon';
 import {
-  Apple, BookOpen, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, Footprints, HeartPulse, ListChecks, ListTodo, Minus, Moon, Pencil, Plus, Route, Sun, Wind,
+  Apple, BookOpen, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, CalendarClock, Droplets, Footprints, HeartPulse, ListChecks, ListTodo, Minus, Moon, Pencil, Plus, Route, Sun, Wind,
 } from 'lucide-react';
 import { api } from '../../lib/queries';
 import { useTodaySaver } from '../../lib/todaySaver';
@@ -14,9 +14,9 @@ export function Widget({ to, title, icon, tone, className, info, children, aside
 }) {
   return (
     <section aria-label={title} className={cx('glass flex h-full min-w-0 flex-col !rounded-2xl p-3 text-sm', className)}>
-      <div className="mb-3 flex min-h-8 items-center gap-2">
-        <span aria-hidden className={cx('grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4', tone)}>{icon}</span>
-        <h2 className="truncate text-base font-semibold text-ink">{to ? <Link to={to} className="hover:underline">{title}</Link> : title}</h2>
+      <div className="mb-2 flex min-h-7 items-center gap-2">
+        <span aria-hidden className={cx('grid size-7 shrink-0 place-items-center rounded-lg [&>svg]:size-4', tone)}>{icon}</span>
+        <h2 className="truncate text-sm font-semibold text-ink">{to ? <Link to={to} className="hover:underline">{title}</Link> : title}</h2>
         {info && <InfoTip text={info} />}
         {aside && <span className="ml-auto shrink-0">{aside}</span>}
       </div>
@@ -40,46 +40,85 @@ export function Meter({ value, color, label }: { value: number | null; color: st
   );
 }
 
+/** A progress ring (SVG stroke; animates the dash offset only). `pct` null = no data, track only. */
+export function Ring({ pct, color, size = 76, stroke = 8, label, children }: { pct: number | null; color: string; size?: number; stroke?: number; label: string; children?: ReactNode }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const v = pct === null ? 0 : Math.max(0, Math.min(100, pct));
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v)}>
+      <svg aria-hidden width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth={stroke} />
+        {pct !== null && v > 0 && (
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+            strokeDasharray={c} strokeDashoffset={c * (1 - v / 100)} className="ring-progress" />
+        )}
+      </svg>
+      <div className="absolute inset-0 grid place-items-center text-center leading-tight">{children}</div>
+    </div>
+  );
+}
+
 // ── Water ──
 
 export interface DashWater { hasData: boolean; consumedMl: number; targetMl: number | null; glassMl: number }
 const litres = (ml: number) => `${(ml / 1000).toFixed(2).replace(/\.?0+$/, '')} L`;
 
-/** Big − and + buttons, a fill that rises at once on each tap, saved in one batch after you stop tapping. */
+/** A drinking glass that fills (with a gentle wave) at once on each tap; saved in one batch after you stop tapping. */
+const GLASS = 'M8 6 H82 L73 112 Q72 120 64 120 H26 Q18 120 17 112 Z';
+const WAVE = 'M0 6 q11.25 -6 22.5 0 q11.25 6 22.5 0 q11.25 -6 22.5 0 q11.25 6 22.5 0 q11.25 -6 22.5 0 q11.25 6 22.5 0 q11.25 -6 22.5 0 q11.25 6 22.5 0 L180 160 L0 160 Z';
+function WaterGlass({ pct }: { pct: number }) {
+  // The glass interior runs from y=6 (top) to y=120 (bottom); the water surface sits at 120 - pct * 108.
+  const y = 120 - Math.min(1, pct) * 108 - 6;
+  return (
+    <svg aria-hidden viewBox="0 0 90 124" className="h-28 w-auto shrink-0 drop-shadow-sm">
+      <defs>
+        <clipPath id="glass-clip"><path d={GLASS} /></clipPath>
+        <linearGradient id="water-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#60a5fa" /><stop offset="1" stopColor="#1d4ed8" /></linearGradient>
+      </defs>
+      <path d={GLASS} fill="rgba(255,255,255,0.55)" />
+      <g clipPath="url(#glass-clip)">
+        <g className="water-level" style={{ transform: `translateY(${pct > 0 ? y : 130}px)` }}>
+          <path d={WAVE} fill="#93c5fd" opacity="0.7" className="water-wave water-wave-back" />
+          <path d={WAVE} fill="url(#water-grad)" className="water-wave" transform="translate(0 3)" />
+        </g>
+      </g>
+      <path d={GLASS} fill="none" stroke="rgba(255,255,255,0.95)" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M16 14 L24 104" stroke="rgba(255,255,255,0.8)" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function WaterWidget({ date, water }: { date: string; water: DashWater }) {
   const saver = useTodaySaver();
   const ml = saver.water(date, water.consumedMl);
   const target = water.targetMl;
   const goal = target ?? water.glassMl * 8;
-  const pct = Math.min(1, ml / goal);
+  const pct = ml / goal;
   const glasses = Math.round((ml / water.glassMl) * 10) / 10;
   const change = (by: number) => saver.setWater(date, water.consumedMl, Math.max(0, ml + by));
   return (
     <Widget title="Water" icon={<Droplets />} tone="bg-[#dbeafe] text-[#1d4ed8]" to="/health?tab=water"
       aside={target && ml >= target ? <span className="rounded-full bg-health-soft px-2 py-0.5 text-xs font-semibold text-health-strong">Goal reached</span> : undefined}>
-      <div className="flex flex-1 items-center gap-3">
+      <div className="flex flex-1 items-center justify-center gap-3">
         <button type="button" onClick={() => change(-water.glassMl)} disabled={ml === 0} aria-label={`Remove a glass (${water.glassMl} ml)`}
-          className="grid size-12 shrink-0 place-items-center rounded-2xl border border-white/80 bg-white/70 text-ink shadow-sm transition-transform active:scale-95 disabled:opacity-40">
-          <Minus aria-hidden className="size-6" />
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-white/80 bg-white/70 text-ink shadow-sm transition-transform active:scale-95 disabled:opacity-40">
+          <Minus aria-hidden className="size-5" />
         </button>
-        <div className="relative min-h-24 min-w-0 flex-1 self-stretch overflow-hidden rounded-2xl border-2 border-white/90 bg-white/45"
-          role="meter" aria-label="Water today" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={ml} aria-valuetext={`${litres(ml)} of ${litres(goal)}`}>
-          <div aria-hidden className="water-fill absolute inset-0 origin-bottom bg-gradient-to-t from-[#2563eb] to-[#60a5fa]" style={{ transform: `scaleY(${pct})` }} />
-          <div className="relative grid h-full place-items-center text-center">
-            <p aria-live="polite">
-              <span className={cx('block text-2xl font-extrabold tabular-nums', pct > 0.55 ? 'text-white' : 'text-ink')}>{litres(ml)}</span>
-              <span className={cx('text-xs font-medium', pct > 0.35 ? 'text-white/90' : 'text-ink-muted')}>
-                {target ? `of ${litres(target)}` : 'no goal set'} · {glasses} {glasses === 1 ? 'glass' : 'glasses'}
-              </span>
-            </p>
-          </div>
+        <div className="flex items-center gap-3" role="meter" aria-label="Water today" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={ml} aria-valuetext={`${litres(ml)} of ${litres(goal)}`}>
+          <WaterGlass pct={pct} />
+          <p aria-live="polite" className="min-w-0">
+            <span className="block text-2xl font-extrabold tabular-nums text-ink">{litres(ml)}</span>
+            <span className="block text-xs text-ink-muted">{target ? `of ${litres(target)}` : 'no goal set'}</span>
+            <span className="block text-xs text-ink-muted">{glasses} {glasses === 1 ? 'glass' : 'glasses'}</span>
+          </p>
         </div>
         <button type="button" onClick={() => change(water.glassMl)} aria-label={`Add a glass (${water.glassMl} ml)`}
-          className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#2563eb] text-white shadow-md transition-transform active:scale-95">
-          <Plus aria-hidden className="size-6" />
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-[#2563eb] text-white shadow-md transition-transform active:scale-95">
+          <Plus aria-hidden className="size-5" />
         </button>
       </div>
-      <p className="mt-2 text-xs text-ink-muted">{water.glassMl} ml a glass{target ? '' : ' · set a daily goal in Settings'}</p>
+      <p className="mt-1 text-xs text-ink-muted">{water.glassMl} ml a glass{target ? '' : ' · set a daily goal in Settings'}</p>
     </Widget>
   );
 }
@@ -114,14 +153,14 @@ export function ChecklistWidget({ date, items, allNames, onAdded }: { date: stri
     <Widget to="/habits" title="Activities" icon={<ListChecks />} tone="bg-health-soft text-health-strong"
       aside={shown.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{done}/{shown.length} done</span> : undefined}>
       {shown.length === 0 ? <p className="mb-3 text-ink-muted">No activities for today yet. Add the usual ones in one tap.</p> : (
-        <ul className="grid flex-1 content-start gap-1.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        <ul className="scroll-thin grid max-h-[162px] grid-cols-2 content-start gap-1.5 overflow-y-auto pr-1">
           {shown.map((h) => (
             <li key={h.id}>
-              <button type="button" role="checkbox" aria-checked={h.done}
+              <button type="button" role="checkbox" aria-checked={h.done} title={h.name}
                 onClick={() => saver.setHabit(date, h.id, { done: items.find((x) => x.id === h.id)!.done }, { done: !h.done })}
-                className={cx('flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors', h.done ? 'bg-health-soft/90' : 'bg-white/60 hover:bg-white/90')}>
-                <span aria-hidden className={cx('grid size-5 shrink-0 place-items-center rounded-md border-2 transition-colors', h.done ? 'border-health-strong bg-health-strong text-white' : 'border-ink-faint bg-white')}>
-                  {h.done && <Check className="size-3.5" strokeWidth={3} />}
+                className={cx('flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors', h.done ? 'bg-health-soft/90' : 'bg-white/60 hover:bg-white/90')}>
+                <span aria-hidden className={cx('grid size-4 shrink-0 place-items-center rounded border-2 transition-colors', h.done ? 'border-health-strong bg-health-strong text-white' : 'border-ink-faint bg-white')}>
+                  {h.done && <Check className="size-3" strokeWidth={3} />}
                 </span>
                 <span className={cx('min-w-0 flex-1 truncate font-medium text-ink', h.done && 'text-ink-muted line-through decoration-ink/30')}>{h.name}</span>
               </button>
@@ -130,7 +169,7 @@ export function ChecklistWidget({ date, items, allNames, onAdded }: { date: stri
         </ul>
       )}
       {missing.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
           <Dropdown label="Add an activity" value={'' as string}
             options={[{ value: '', label: 'Add an activity' }, ...missing.map((m) => ({ value: m.name, label: `${m.icon} ${m.name}` }))]}
             onChange={(v) => { if (v) void add([v]); }} />
@@ -208,8 +247,8 @@ export interface DashFood {
 
 export function FoodWidget({ food, timeZone, className }: { food: DashFood; timeZone: string; className?: string }) {
   return (
-    <Widget to="/nutrition" title="Food today" icon={<Apple />} tone="bg-highlight-soft text-highlight-strong" className={className}
-      aside={food.totals ? <span className="text-xs tabular-nums text-ink-muted"><span className="font-bold text-ink">{Math.round(food.totals.calories)}</span>{food.calorieTarget ? `/${food.calorieTarget}` : ''} kcal · estimated</span> : undefined}>
+    <Widget to="/nutrition" title="Food today" info="Calories are estimated" icon={<Apple />} tone="bg-highlight-soft text-highlight-strong" className={className}
+      aside={food.totals ? <span className="text-xs tabular-nums text-ink-muted"><span className="font-bold text-ink">{Math.round(food.totals.calories)}</span>{food.calorieTarget ? `/${food.calorieTarget}` : ''} kcal</span> : undefined}>
       {food.slots.length === 0 ? (
         <div className="flex flex-1 flex-col items-start gap-2">
           <NoData hint="Log what you eat or plan the day with Gemini." />
@@ -285,7 +324,7 @@ function WeekBars({ days, label, unit, color, target }: { days: Array<{ date: st
   const text = days.map((d) => `${DateTime.fromISO(d.date).toFormat('ccc')} ${d.value === null ? 'no data' : `${d.value.toLocaleString('en-IN')} ${unit}`}`).join(', ');
   return (
     <div role="img" aria-label={`${label}: ${text}`} className="mt-auto pt-2">
-      <div aria-hidden className="flex h-12 items-end gap-1">
+      <div aria-hidden className="flex h-9 items-end gap-1">
         {days.map((d, i) => (
           <div key={d.date} className="flex h-full flex-1 items-end rounded-md bg-white/50" title={`${DateTime.fromISO(d.date).toFormat('ccc d')}: ${d.value === null ? 'no data' : `${d.value.toLocaleString('en-IN')} ${unit}`}`}>
             <div className={cx('w-full origin-bottom rounded-md transition-transform duration-300', color, i === days.length - 1 ? 'opacity-100' : 'opacity-60')}
@@ -356,6 +395,54 @@ export interface DashWalking {
 }
 const ACTIVITY_LABEL: Record<string, string> = { WALK: 'Walk', RUN: 'Run', CYCLE: 'Cycle', SWIM: 'Swim', SPORT: 'Sport', OTHER: 'Activity' };
 
+const polar = (cx: number, cy: number, r: number, minutes: number) => {
+  const a = (minutes / 1440) * 2 * Math.PI - Math.PI / 2;
+  return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const;
+};
+function arc(cx: number, cy: number, r: number, from: number, to: number) {
+  const [x1, y1] = polar(cx, cy, r, from);
+  const [x2, y2] = polar(cx, cy, r, Math.max(from + 6, to));
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${to - from > 720 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+
+/** Midnight at the top, noon at the bottom; each walk is a green arc from its start to its end. */
+function WalkClock({ sessions, timeZone, totalMin, totalKm }: { sessions: DashWalking['sessions']; timeZone: string; totalMin: number; totalKm: number }) {
+  const S = 132, C = S / 2, R = 54;
+  const now = DateTime.now().setZone(timeZone);
+  const nowMin = now.hour * 60 + now.minute;
+  const [hx1, hy1] = polar(C, C, R - 13, nowMin);
+  const [hx2, hy2] = polar(C, C, R + 8, nowMin);
+  const desc = sessions.length === 0 ? 'No walks today' : sessions.map((s) => {
+    const t = DateTime.fromISO(s.start).setZone(timeZone);
+    return `${t.toFormat('HH:mm')} for ${s.durationMin} minutes`;
+  }).join(', ');
+  return (
+    <svg viewBox={`0 0 ${S} ${S}`} className="size-[132px] shrink-0" role="img" aria-label={`Walking clock, 24 hours: ${desc}`}>
+      <circle cx={C} cy={C} r={R + 9} fill="rgba(255,255,255,0.65)" />
+      <circle cx={C} cy={C} r={R} fill="none" stroke="rgba(15,23,42,0.08)" strokeWidth={10} />
+      {Array.from({ length: 24 }, (_, h) => {
+        const [x1, y1] = polar(C, C, R + 7, h * 60);
+        const [x2, y2] = polar(C, C, R + (h % 6 === 0 ? 3 : 5), h * 60);
+        return <line key={h} x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgba(15,23,42,0.35)" strokeWidth={h % 6 === 0 ? 1.6 : 0.8} />;
+      })}
+      {[[0, '0'], [360, '6'], [720, '12'], [1080, '18']].map(([m, t]) => {
+        const [x, y] = polar(C, C, R - 15, m as number);
+        return <text key={t} x={x} y={y + 3} textAnchor="middle" fontSize="8" fill="rgba(15,23,42,0.45)">{t}</text>;
+      })}
+      {sessions.map((s) => {
+        const t = DateTime.fromISO(s.start).setZone(timeZone);
+        const from = t.hour * 60 + t.minute;
+        return <path key={s.id} d={arc(C, C, R, from, Math.min(1439, from + s.durationMin))} fill="none" stroke="#059669" strokeWidth={10} strokeLinecap="round" />;
+      })}
+      {/* Now: a short hand across the ring, so it never covers the total in the middle. */}
+      <line x1={hx1} y1={hy1} x2={hx2} y2={hy2} stroke="#dc2626" strokeWidth={2} strokeLinecap="round" />
+      <text x={C} y={C - 6} textAnchor="middle" fontSize="17" fontWeight="800" fill="#0f172a">{sessions.length ? totalMin : '–'}</text>
+      <text x={C} y={C + 8} textAnchor="middle" fontSize="8" fill="rgba(15,23,42,0.6)">{sessions.length ? 'min walked' : 'no walks yet'}</text>
+      {totalKm > 0 && <text x={C} y={C + 19} textAnchor="middle" fontSize="8" fill="rgba(15,23,42,0.6)">{Math.round(totalKm * 10) / 10} km</text>}
+    </svg>
+  );
+}
+
 export function WalkingWidget({ date, walking, timeZone, onChanged }: { date: string; walking: DashWalking; timeZone: string; onChanged: () => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -376,17 +463,21 @@ export function WalkingWidget({ date, walking, timeZone, onChanged }: { date: st
   return (
     <Widget to="/health?tab=walking" title="Walking" icon={<Route />} tone="bg-health-soft text-health-strong"
       aside={walking.sessions.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{walking.sessions.length} today</span> : undefined}>
-      {walking.sessions.length === 0 ? <NoData hint="No walks logged today. Log one below." /> : (
-        <>
-          <p><span className="text-3xl font-extrabold tabular-nums text-ink">{totalMin}</span><span className="ml-1 text-ink-muted">min{totalKm > 0 ? ` · ${Math.round(totalKm * 10) / 10} km` : ''}</span></p>
-          <ul className="mt-1 space-y-0.5 text-xs text-ink-muted">
-            {walking.sessions.slice(-3).map((s) => (
-              <li key={s.id} className="flex gap-2"><span className="tabular-nums">{DateTime.fromISO(s.start).setZone(timeZone).toFormat('HH:mm')}</span><span>{ACTIVITY_LABEL[s.type] ?? 'Activity'} {s.durationMin} min{s.distanceKm ? ` · ${s.distanceKm} km` : ''}{s.kcal ? ` · ~${s.kcal} kcal` : ''}</span></li>
-            ))}
-          </ul>
-        </>
-      )}
-      <WeekBars days={walking.week.map((d) => ({ date: d.date, value: d.km }))} label="Walking distance, last 7 days" unit="km" color="bg-health-strong" />
+      <div className="flex flex-1 items-center gap-3">
+        <WalkClock sessions={walking.sessions} timeZone={timeZone} totalMin={totalMin} totalKm={totalKm} />
+        <ul className="scroll-thin max-h-[132px] min-w-0 flex-1 space-y-1 overflow-y-auto text-xs text-ink-muted">
+          {walking.sessions.length === 0 && <li>No walks logged today.</li>}
+          {walking.sessions.map((s) => {
+            const t = DateTime.fromISO(s.start).setZone(timeZone);
+            return (
+              <li key={s.id} className="rounded-lg bg-white/60 px-2 py-1">
+                <span className="font-semibold tabular-nums text-ink">{t.toFormat('HH:mm')}–{t.plus({ minutes: s.durationMin }).toFormat('HH:mm')}</span>
+                <span className="block">{ACTIVITY_LABEL[s.type] ?? 'Activity'} {s.durationMin} min{s.distanceKm ? ` · ${s.distanceKm} km` : ''}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
       {open ? (
         <form className="mt-2 flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void log(); }}>
           <label className="flex items-center gap-1"><span className="sr-only">Minutes</span><input type="number" inputMode="numeric" min={1} max={1440} value={mins} onChange={(e) => setMins(e.target.value)} className="!h-10 !w-16 text-right" />min</label>
@@ -395,7 +486,7 @@ export function WalkingWidget({ date, walking, timeZone, onChanged }: { date: st
           <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
         </form>
       ) : (
-        <Button size="sm" variant="ghost" className="mt-2 self-start" onClick={() => setOpen(true)}><Plus aria-hidden className="size-4" />Log a walk</Button>
+        <Button size="sm" variant="ghost" className="mt-1 self-start" onClick={() => setOpen(true)}><Plus aria-hidden className="size-4" />Log a walk</Button>
       )}
     </Widget>
   );
@@ -431,12 +522,12 @@ export function TodoWidget({ date, tasks, setTasks, onChanged }: { date: string;
     <Widget to="/planner" title="To-do" icon={<ListTodo />} tone="bg-productivity-soft text-productivity-strong"
       aside={tasks.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{done}/{tasks.length} done</span> : undefined}>
       {tasks.length === 0 ? <p className="mb-2 text-ink-muted">Nothing on today's list. Add a task below.</p> : (
-        <ul className="mb-2 max-h-56 flex-1 space-y-1 overflow-y-auto pr-0.5">
+        <ul className="scroll-thin mb-2 max-h-[162px] space-y-1.5 overflow-y-auto pr-1">
           {tasks.map((t) => (
             <li key={t.id}>
               <button type="button" role="checkbox" aria-checked={t.done} disabled={t.id.startsWith('new-')} onClick={() => void toggle(t)}
-                className={cx('flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors', t.done ? 'bg-productivity-soft/80' : 'bg-white/60 hover:bg-white/90')}>
-                <span aria-hidden className={cx('grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-productivity-strong bg-productivity-strong text-white' : 'border-ink-faint bg-white')}>
+                className={cx('flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors', t.done ? 'bg-productivity-soft/80' : 'bg-white/60 hover:bg-white/90')}>
+                <span aria-hidden className={cx('grid size-4 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-productivity-strong bg-productivity-strong text-white' : 'border-ink-faint bg-white')}>
                   {t.done && <Check className="size-3.5" strokeWidth={3} />}
                 </span>
                 <span className={cx('min-w-0 flex-1 truncate font-medium text-ink', t.done && 'text-ink-muted line-through decoration-ink/30')}>{t.title}</span>
@@ -466,31 +557,97 @@ export function HealthWidget({ date, water, steps, checklist, food, health, clas
   const ml = saver.water(date, water.consumedMl);
   const doneCount = checklist.filter((h) => saver.habit(date, h.id, { done: h.done }).done).length;
   const kcal = food.totals?.calories ?? null;
-  const rows: Array<{ label: string; value: string; pct: number | null; color: string }> = [
-    !water.hasData && ml === 0
-      ? { label: 'Water', value: 'No data yet', pct: null, color: 'bg-[#3b82f6]' }
-      : { label: 'Water', value: water.targetMl ? `${litres(ml)} of ${litres(water.targetMl)}` : litres(ml), pct: water.targetMl ? (ml / water.targetMl) * 100 : null, color: 'bg-[#3b82f6]' },
-    { label: 'Steps', value: steps.today === null ? 'No data yet' : `${steps.today.toLocaleString('en-IN')}${steps.target ? ` of ${steps.target.toLocaleString('en-IN')}` : ''}`, pct: steps.today !== null && steps.target ? (steps.today / steps.target) * 100 : null, color: 'bg-fitness-strong' },
-    { label: 'Activities', value: checklist.length ? `${doneCount} of ${checklist.length}` : 'None today', pct: checklist.length ? (doneCount / checklist.length) * 100 : null, color: 'bg-health-strong' },
-    { label: 'Food', value: kcal === null ? 'No data yet' : `${Math.round(kcal)}${food.calorieTarget ? ` of ${food.calorieTarget}` : ''} kcal`, pct: kcal !== null && food.calorieTarget ? (kcal / food.calorieTarget) * 100 : null, color: 'bg-highlight-strong' },
+  const noWater = !water.hasData && ml === 0;
+  const rings: Array<{ label: string; pct: number | null; centre: string; sub: string; color: string }> = [
+    {
+      label: 'Water', color: '#3b82f6',
+      pct: noWater || !water.targetMl ? null : (ml / water.targetMl) * 100,
+      centre: noWater ? '–' : water.targetMl ? `${Math.round((ml / water.targetMl) * 100)}%` : litres(ml),
+      sub: noWater ? 'No data yet' : water.targetMl ? `${litres(ml)} of ${litres(water.targetMl)}` : litres(ml),
+    },
+    {
+      label: 'Steps', color: '#6366f1',
+      pct: steps.today !== null && steps.target ? (steps.today / steps.target) * 100 : null,
+      centre: steps.today === null ? '–' : steps.target ? `${Math.round((steps.today / steps.target) * 100)}%` : steps.today.toLocaleString('en-IN'),
+      sub: steps.today === null ? 'No data yet' : `${steps.today.toLocaleString('en-IN')}${steps.target ? ` of ${steps.target.toLocaleString('en-IN')}` : ' steps'}`,
+    },
+    {
+      label: 'Activities', color: '#059669',
+      pct: checklist.length ? (doneCount / checklist.length) * 100 : null,
+      centre: checklist.length ? `${doneCount}/${checklist.length}` : '–',
+      sub: checklist.length ? `${doneCount} of ${checklist.length} done` : 'None today',
+    },
+    {
+      label: 'Food', color: '#d97706',
+      pct: kcal !== null && food.calorieTarget ? (kcal / food.calorieTarget) * 100 : null,
+      centre: kcal === null ? '–' : food.calorieTarget ? `${Math.round((kcal / food.calorieTarget) * 100)}%` : `${Math.round(kcal)}`,
+      sub: kcal === null ? 'No data yet' : `${Math.round(kcal)}${food.calorieTarget ? ` of ${food.calorieTarget}` : ''} kcal`,
+    },
   ];
-  const met = rows.filter((r) => r.pct !== null && r.pct >= 100 && r.label !== 'Food').length;
+  const met = rings.filter((r) => r.pct !== null && r.pct >= 100 && r.label !== 'Food').length;
   return (
     <Widget to="/health" title="Health tracker" icon={<HeartPulse />} tone="bg-[#fce7f3] text-[#be185d]" className={className}
       aside={<span className="text-xs tabular-nums text-ink-muted">{met} of 3 goals met</span>}>
-      <ul className="grid flex-1 content-start gap-2">
-        {rows.map((r) => (
-          <li key={r.label}>
-            <p className="mb-1 flex justify-between gap-2 text-xs"><span className="font-semibold text-ink">{r.label}</span><span className="tabular-nums text-ink-muted">{r.value}</span></p>
-            {r.pct === null ? <div aria-hidden className="h-2 rounded-full bg-white/70" /> : <Meter value={r.pct} color={r.color} label={`${r.label}: ${r.value}`} />}
+      <ul className="grid flex-1 grid-cols-2 content-center gap-3 sm:grid-cols-4">
+        {rings.map((r) => (
+          <li key={r.label} className="flex flex-col items-center text-center">
+            <Ring pct={r.pct} color={r.color} label={`${r.label}: ${r.sub}`}>
+              <span className="text-sm font-extrabold tabular-nums text-ink">{r.centre}</span>
+            </Ring>
+            <span className="mt-1 text-xs font-semibold text-ink">{r.label}</span>
+            <span className="text-[11px] tabular-nums text-ink-muted">{r.sub}</span>
           </li>
         ))}
       </ul>
-      <p className="mt-3 flex flex-wrap gap-x-3 text-xs text-ink-muted">
+      <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-muted">
         {health.weightKg !== null ? <span>Weight <b className="text-ink">{health.weightKg} kg</b>{health.weighedAt ? ` · ${DateTime.fromISO(health.weighedAt).toFormat('d LLL')}` : ''}</span> : <span>No weight logged yet</span>}
         {health.bmi !== null && <span>BMI <b className="text-ink">{health.bmi}</b></span>}
         <span>Calories are estimates</span>
       </p>
+    </Widget>
+  );
+}
+
+// ── Timetable: today's calendar events, classes and important dates ──
+
+export interface DashTimetableItem { key: string; kind: 'event' | 'class' | 'important'; title: string; start: string; end: string; allDay: boolean; location: string | null }
+
+export function TimetableWidget({ items, timeZone, className }: { items: DashTimetableItem[]; timeZone: string; className?: string }) {
+  const now = DateTime.now();
+  const timed = items.filter((i) => !i.allDay);
+  const allDay = items.filter((i) => i.allDay);
+  const next = timed.find((i) => DateTime.fromISO(i.end) > now);
+  return (
+    <Widget to="/calendar" title="Timetable" icon={<CalendarClock />} tone="bg-[#ede9fe] text-[#6d28d9]" className={className}
+      aside={items.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{items.length} today</span> : undefined}>
+      {items.length === 0 ? <NoData hint="Nothing on your calendar today. Add events or classes in Calendar." /> : (
+        <ol className="scroll-thin max-h-[210px] space-y-1.5 overflow-y-auto pr-1">
+          {allDay.map((e) => (
+            <li key={e.key} className="flex items-center gap-2 rounded-lg bg-[#ede9fe]/70 px-2.5 py-1.5 text-xs">
+              <span className="w-24 shrink-0 font-semibold text-[#6d28d9]">All day</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-ink" title={e.title}>{e.title}</span>
+            </li>
+          ))}
+          {timed.map((e) => {
+            const s = DateTime.fromISO(e.start).setZone(timeZone);
+            const en = DateTime.fromISO(e.end).setZone(timeZone);
+            const past = en <= now;
+            const live = s <= now && now < en;
+            return (
+              <li key={e.key} className={cx('flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs', live ? 'bg-[#ddd6fe] ring-1 ring-[#7c3aed]/40' : 'bg-white/60', past && 'opacity-55')}>
+                <span className="w-24 shrink-0 font-semibold tabular-nums text-ink">{s.toFormat('HH:mm')}–{en.toFormat('HH:mm')}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink" title={e.title}>{e.title}</span>
+                  {e.location && <span className="block truncate text-ink-muted">{e.location}</span>}
+                </span>
+                {live ? <span className="shrink-0 rounded-full bg-[#7c3aed] px-1.5 text-[10px] font-semibold text-white">Now</span>
+                  : e === next ? <span className="shrink-0 text-[10px] font-semibold text-[#6d28d9]">Next</span>
+                  : e.kind === 'class' ? <span className="shrink-0 text-[10px] text-ink-muted">Class</span> : null}
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </Widget>
   );
 }

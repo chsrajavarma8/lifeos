@@ -25,6 +25,7 @@ describe('dashboard (one call)', () => {
     for (const gone of ['scores', 'agenda', 'week', 'mood', 'activity', 'heatmap']) expect(d).not.toHaveProperty(gone);
     // Steps, walking, to-do and health cards: empty means null/[] — never a made-up 0.
     expect(d.tasks).toEqual([]);
+    expect(d.timetable).toEqual([]);
     expect(d.steps.today).toBeNull();
     expect(d.steps.week).toHaveLength(7);
     expect(d.steps.week.every((x: { steps: number | null }) => x.steps === null)).toBe(true);

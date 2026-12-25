@@ -9,15 +9,15 @@ import { useApi } from '../lib/queries';
 import { todaySaver, type SavedResult } from '../lib/todaySaver';
 import { ErrorState, Loading, useToast } from '../components/ui';
 import {
-  ChecklistWidget, FoodWidget, HealthWidget, ReadingWidget, StepsWidget, TodoWidget, WalkingWidget, WaterWidget, WeatherWidget,
-  type DashCheck, type DashFood, type DashHealth, type DashReading, type DashSteps, type DashTask, type DashWalking, type DashWater, type DashWeather,
+  ChecklistWidget, FoodWidget, HealthWidget, ReadingWidget, StepsWidget, TimetableWidget, TodoWidget, WalkingWidget, WaterWidget, WeatherWidget,
+  type DashCheck, type DashFood, type DashHealth, type DashReading, type DashSteps, type DashTask, type DashTimetableItem, type DashWalking, type DashWater, type DashWeather,
 } from './dashboard/widgets';
 
 /** Everything on the dashboard comes from this one call (cached on the server per user). */
 export interface Dash {
   date: string; timeZone: string; name: string | null;
   food: DashFood; water: DashWater; checklist: DashCheck[]; habitNames: string[]; reading: DashReading | null; weather: DashWeather;
-  steps: DashSteps; walking: DashWalking; tasks: DashTask[]; health: DashHealth;
+  steps: DashSteps; walking: DashWalking; tasks: DashTask[]; health: DashHealth; timetable: DashTimetableItem[];
 }
 export const dashUrl = (date: string) => `/api/dashboard?date=${date}`;
 
@@ -75,17 +75,18 @@ export function DashboardPage() {
   return (
     <div className="space-y-3">
       {header}
-      {/* Three rows of three on a laptop: health at a glance, then today's lists, then food, reading and weather. */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} className="sm:col-span-2 lg:col-span-1" />
+      {/* Small cards: four across on a wide screen (health and timetable take two), three on a laptop, two on a tablet. */}
+      <div className="grid grid-flow-row-dense grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <HealthWidget date={d.date} water={d.water} steps={d.steps} checklist={d.checklist} food={d.food} health={d.health} className="sm:col-span-2" />
         <StepsWidget date={d.date} steps={d.steps} onChanged={refresh} />
         <WaterWidget date={d.date} water={d.water} />
         <ChecklistWidget date={d.date} items={d.checklist} allNames={d.habitNames} onAdded={refresh} />
         <TodoWidget date={d.date} tasks={d.tasks} onChanged={refresh}
           setTasks={(fn) => qc.setQueryData<Dash>([dashUrl(d.date)], (old) => old && { ...old, tasks: fn(old.tasks) })} />
         <WalkingWidget date={d.date} walking={d.walking} timeZone={d.timeZone} onChanged={refresh} />
-        <FoodWidget food={d.food} timeZone={d.timeZone} />
         <ReadingWidget date={d.date} reading={d.reading} onChanged={refresh} />
+        <TimetableWidget items={d.timetable} timeZone={d.timeZone} className="sm:col-span-2" />
+        <FoodWidget food={d.food} timeZone={d.timeZone} />
         <WeatherWidget weather={d.weather} timeZone={d.timeZone} />
       </div>
     </div>
