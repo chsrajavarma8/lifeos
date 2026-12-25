@@ -31,15 +31,18 @@ function CopyLine({ text, label }: { text: string; label: string }) {
 const ago = (iso: string | null) => (iso ? DateTime.fromISO(iso).toRelative() : null);
 const code = 'rounded bg-white/70 px-1';
 
-/** The hosted LIFEOS (Vercel). The phone always sends here, so it works from any network. */
-const PRODUCTION_ORIGIN = 'https://lifeos-three-murex.vercel.app';
+/**
+ * Your hosted LIFEOS address (e.g. on Vercel), so the phone can send from any network. Not a secret: set
+ * LIFEOS_PUBLIC_SITE_URL in apps/web/.env.local on the laptop copy. Unset: the laptop's own address is shown.
+ */
+const PRODUCTION_ORIGIN = ((import.meta.env.LIFEOS_PUBLIC_SITE_URL as string | undefined) ?? '').trim().replace(/\/$/, '') || null;
 
 /** The address the phone should use: this site when hosted; the production site from the laptop copy. */
 function useEndpoints() {
   const here = window.location.origin;
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(here);
-  const origin = local ? PRODUCTION_ORIGIN : here;
-  return { local, health: `${origin}/api/device/health`, calendar: `${origin}/api/device/calendar` };
+  const origin = local && PRODUCTION_ORIGIN ? PRODUCTION_ORIGIN : here;
+  return { local, hostedKnown: Boolean(PRODUCTION_ORIGIN), health: `${origin}/api/device/health`, calendar: `${origin}/api/device/calendar` };
 }
 
 function StatusBadge({ d }: { d: Device }) {
@@ -142,7 +145,9 @@ function WifiNote({ info }: { info: DeviceInfo | undefined }) {
   if (!ep.local) return null;
   return (
     <p className="rounded-xl bg-highlight-soft px-3 py-2 text-xs text-ink">
-      You're on the laptop copy of LIFEOS. The address above is your hosted site: add the device and its key there (Settings → iPhone on the hosted site), not here.
+      {ep.hostedKnown
+        ? "You're on the laptop copy of LIFEOS. The address above is your hosted site: add the device and its key there (Settings → iPhone on the hosted site), not here."
+        : "You're on the laptop copy of LIFEOS. To send from anywhere, put your hosted site's address in LIFEOS_PUBLIC_SITE_URL (apps/web/.env.local); this laptop address only works on the same Wi-Fi."}
       {info?.receiver.enabled && info.receiver.urls[0] ? <> Home Wi-Fi only: <code className={code}>{info.receiver.urls[0]}</code>.</> : null}
     </p>
   );

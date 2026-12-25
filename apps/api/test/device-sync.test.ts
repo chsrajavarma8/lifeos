@@ -13,7 +13,7 @@ import { resetDb, signedInUser } from './helpers';
 const app = createApp({ registerLimit: 1000 });
 const KEY = 'k'.repeat(20) + 'private-link-key-123456';
 const hosted = createApp({ singleUser: true, ownerKey: KEY, registerLimit: 1000 });
-const host = 'lifeos-three-murex.vercel.app';
+const host = 'lifeos.example.vercel.app';
 beforeAll(resetDb);
 const today = () => DateTime.now().setZone('Asia/Kolkata').toISODate()!;
 const plus = (d: string, n: number) => DateTime.fromISO(d).plus({ days: n }).toISODate()!;

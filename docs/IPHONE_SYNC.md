@@ -5,8 +5,8 @@ work on any Wi-Fi or mobile network. Your laptop doesn't need to be on.
 
 | What | Address |
 |---|---|
-| Apple Health | `https://lifeos-three-murex.vercel.app/api/device/health` |
-| iPhone Calendar | `https://lifeos-three-murex.vercel.app/api/device/calendar` |
+| Apple Health | `https://YOUR-SITE.vercel.app/api/device/health` |
+| iPhone Calendar | `https://YOUR-SITE.vercel.app/api/device/calendar` |
 
 Both Shortcuts send the same two headers:
 
@@ -29,7 +29,7 @@ Content-Type: application/json
 3. **Calculate Statistics**: **Sum** of *Health Samples*.
 4. Repeat steps 2–3 for **Active Energy**, then for **Walking + Running Distance** (unit km).
 5. **Get Contents of URL**:
-   - URL: `https://lifeos-three-murex.vercel.app/api/device/health`
+   - URL: `https://YOUR-SITE.vercel.app/api/device/health`
    - Show More → Method **POST**
    - Headers: `Authorization` = `Bearer YOUR_DEVICE_KEY` (the word Bearer, a space, the key),
      `Content-Type` = `application/json`
@@ -68,7 +68,7 @@ Body sent:
    | `location` | Text | Location |
    | `calendar` | Text | Calendar |
 4. After **End Repeat**: **Get Contents of URL**
-   - URL: `https://lifeos-three-murex.vercel.app/api/device/calendar`
+   - URL: `https://YOUR-SITE.vercel.app/api/device/calendar`
    - Show More → Method **POST** (it starts as GET; GET gets a 405 "Use POST"), the same two headers as above
    - Request Body **JSON**: one **Array** field `events` = *Repeat Results*
 5. **Show Result**, run it once: `LIFEOS synced 12 events (12 new, 0 changed, 0 removed) …`
@@ -148,7 +148,7 @@ These are already set from earlier steps; nothing new is needed for iPhone sync:
 | `SINGLE_USER_MODE` | `true` |
 | `OWNER_KEY` | your private-link key, 32+ characters (from `.env.vercel`) |
 | `ALLOW_REGISTRATION` | `false` |
-| `APP_URL` | `https://lifeos-three-murex.vercel.app` (optional; defaults to the Vercel production address) |
+| `APP_URL` | `https://YOUR-SITE.vercel.app` (optional; defaults to the Vercel production address) |
 
 1. Push to GitHub. Vercel builds, and the build runs `prisma migrate deploy`, which creates the new
    sync-log table and columns in Supabase. The migration only adds things.

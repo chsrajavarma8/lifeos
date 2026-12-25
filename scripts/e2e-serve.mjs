@@ -14,6 +14,7 @@ const env = {
   SINGLE_USER_MODE: 'false',
   API_PORT: '4100',
   WEB_PORT: WEB,
+  LIFEOS_PUBLIC_SITE_URL: 'https://lifeos.example.vercel.app',
   TOKEN_ENCRYPTION_KEY: process.env.TOKEN_ENCRYPTION_KEY ?? Buffer.alloc(32, 9).toString('base64'),
   LOG_LEVEL: 'warn',
   REGISTER_RATE_LIMIT: '1000',
