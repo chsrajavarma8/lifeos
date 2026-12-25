@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { DateTime } from 'luxon';
 import {
-  Apple, BookOpen, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, ListChecks, Minus, Moon, Pencil, Plus, Sun, Wind,
+  Apple, BookOpen, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, Footprints, HeartPulse, ListChecks, ListTodo, Minus, Moon, Pencil, Plus, Route, Sun, Wind,
 } from 'lucide-react';
 import { api } from '../../lib/queries';
 import { useTodaySaver } from '../../lib/todaySaver';
@@ -217,7 +217,7 @@ export function FoodWidget({ food, timeZone, className }: { food: DashFood; time
         </div>
       ) : (
         <>
-          <ul className="grid flex-1 content-start gap-x-4 gap-y-1.5 sm:grid-cols-2">
+          <ul className="grid flex-1 content-start gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-1">
             {food.slots.map((s) => (
               <li key={s.slot} className="min-w-0">
                 <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
@@ -274,6 +274,223 @@ export function WeatherWidget({ weather, timeZone }: { weather: DashWeather; tim
         ))}
       </ol>
       <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="mt-auto pt-2 text-[10px] text-ink-faint hover:underline">Weather data by Open-Meteo.com</a>
+    </Widget>
+  );
+}
+
+// ── Small 7-day bars (one hue, drawn with transforms; values in the label and tooltips) ──
+
+function WeekBars({ days, label, unit, color, target }: { days: Array<{ date: string; value: number | null }>; label: string; unit: string; color: string; target?: number | null }) {
+  const max = Math.max(1, target ?? 0, ...days.map((d) => d.value ?? 0));
+  const text = days.map((d) => `${DateTime.fromISO(d.date).toFormat('ccc')} ${d.value === null ? 'no data' : `${d.value.toLocaleString('en-IN')} ${unit}`}`).join(', ');
+  return (
+    <div role="img" aria-label={`${label}: ${text}`} className="mt-auto pt-2">
+      <div aria-hidden className="flex h-12 items-end gap-1">
+        {days.map((d, i) => (
+          <div key={d.date} className="flex h-full flex-1 items-end rounded-md bg-white/50" title={`${DateTime.fromISO(d.date).toFormat('ccc d')}: ${d.value === null ? 'no data' : `${d.value.toLocaleString('en-IN')} ${unit}`}`}>
+            <div className={cx('w-full origin-bottom rounded-md transition-transform duration-300', color, i === days.length - 1 ? 'opacity-100' : 'opacity-60')}
+              style={{ height: '100%', transform: `scaleY(${d.value ? Math.max(0.04, d.value / max) : 0})` }} />
+          </div>
+        ))}
+      </div>
+      <div aria-hidden className="mt-1 flex gap-1 text-center text-[10px] text-ink-faint">
+        {days.map((d, i) => <span key={d.date} className="flex-1">{i === days.length - 1 ? 'Today' : DateTime.fromISO(d.date).toFormat('ccccc')}</span>)}
+      </div>
+    </div>
+  );
+}
+
+// ── Steps ──
+
+export interface DashSteps { today: number | null; target: number | null; km: number | null; kcal: number | null; activeMinutes: number | null; week: Array<{ date: string; steps: number | null }> }
+
+export function StepsWidget({ date, steps, onChanged }: { date: string; steps: DashSteps; onChanged: () => void }) {
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const n = Math.round(Number(value));
+    if (!(n >= 0 && n <= 150000) || value.trim() === '') { toast('Enter steps from 0 to 150,000'); return; }
+    setBusy(true);
+    try { await api.put('/api/health/steps', { date, steps: n }); setEditing(false); onChanged(); toast('Steps saved'); }
+    catch (e) { toast(e instanceof Error ? e.message : 'Could not save'); } finally { setBusy(false); }
+  };
+  const pct = steps.today !== null && steps.target ? (steps.today / steps.target) * 100 : null;
+  return (
+    <Widget to="/health?tab=walking" title="Steps" icon={<Footprints />} tone="bg-fitness-soft text-fitness-strong"
+      aside={pct !== null && pct >= 100 ? <span className="rounded-full bg-health-soft px-2 py-0.5 text-xs font-semibold text-health-strong">Goal reached</span> : undefined}>
+      {steps.today === null ? <NoData hint="Send steps from your iPhone (Settings → iPhone) or type today's total." /> : (
+        <>
+          <p><span className="text-3xl font-extrabold tabular-nums text-ink">{steps.today.toLocaleString('en-IN')}</span><span className="ml-1 text-ink-muted">{steps.target ? `of ${steps.target.toLocaleString('en-IN')}` : 'steps'}</span></p>
+          {pct !== null && <div className="my-2"><Meter value={pct} color="bg-fitness" label="Steps against goal" /></div>}
+          <p className="flex flex-wrap gap-x-3 text-xs text-ink-muted">
+            {steps.km !== null && <span>{steps.km} km</span>}
+            {steps.kcal !== null && <span>{Math.round(steps.kcal)} kcal active</span>}
+            {steps.activeMinutes !== null && <span>{steps.activeMinutes} active min</span>}
+          </p>
+        </>
+      )}
+      <WeekBars days={steps.week.map((d) => ({ date: d.date, value: d.steps }))} label="Steps, last 7 days" unit="steps" color="bg-fitness-strong" target={steps.target} />
+      {editing ? (
+        <form className="mt-2 flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <label className="sr-only" htmlFor="steps-today">Steps today</label>
+          <input id="steps-today" type="number" inputMode="numeric" min={0} max={150000} value={value} onChange={(e) => setValue(e.target.value)} placeholder="Total steps" className="!h-10 min-w-0 flex-1" />
+          <Button size="sm" type="submit" disabled={busy}>Save</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+        </form>
+      ) : (
+        <Button size="sm" variant="ghost" className="mt-2 self-start" onClick={() => { setValue(steps.today === null ? '' : String(steps.today)); setEditing(true); }}>
+          <Pencil aria-hidden className="size-3.5" />Enter steps
+        </Button>
+      )}
+    </Widget>
+  );
+}
+
+// ── Walking ──
+
+export interface DashWalking {
+  sessions: Array<{ id: string; type: string; start: string; durationMin: number; distanceKm: number | null; kcal: number | null }>;
+  week: Array<{ date: string; km: number | null }>;
+}
+const ACTIVITY_LABEL: Record<string, string> = { WALK: 'Walk', RUN: 'Run', CYCLE: 'Cycle', SWIM: 'Swim', SPORT: 'Sport', OTHER: 'Activity' };
+
+export function WalkingWidget({ date, walking, timeZone, onChanged }: { date: string; walking: DashWalking; timeZone: string; onChanged: () => void }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [mins, setMins] = useState('30');
+  const [km, setKm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const totalMin = walking.sessions.reduce((a, s) => a + s.durationMin, 0);
+  const totalKm = walking.sessions.reduce((a, s) => a + (s.distanceKm ?? 0), 0);
+  const log = async () => {
+    const m = Math.round(Number(mins));
+    const k = km.trim() === '' ? null : Number(km);
+    if (!(m >= 1 && m <= 1440)) { toast('Enter minutes from 1 to 1440'); return; }
+    if (k !== null && !(k >= 0 && k <= 300)) { toast('Enter a distance from 0 to 300 km'); return; }
+    setBusy(true);
+    try { await api.post('/api/health/activities', { date, type: 'WALK', durationMin: m, distanceKm: k }); setOpen(false); setKm(''); onChanged(); toast('Walk logged'); }
+    catch (e) { toast(e instanceof Error ? e.message : 'Could not save'); } finally { setBusy(false); }
+  };
+  return (
+    <Widget to="/health?tab=walking" title="Walking" icon={<Route />} tone="bg-health-soft text-health-strong"
+      aside={walking.sessions.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{walking.sessions.length} today</span> : undefined}>
+      {walking.sessions.length === 0 ? <NoData hint="No walks logged today. Log one below." /> : (
+        <>
+          <p><span className="text-3xl font-extrabold tabular-nums text-ink">{totalMin}</span><span className="ml-1 text-ink-muted">min{totalKm > 0 ? ` · ${Math.round(totalKm * 10) / 10} km` : ''}</span></p>
+          <ul className="mt-1 space-y-0.5 text-xs text-ink-muted">
+            {walking.sessions.slice(-3).map((s) => (
+              <li key={s.id} className="flex gap-2"><span className="tabular-nums">{DateTime.fromISO(s.start).setZone(timeZone).toFormat('HH:mm')}</span><span>{ACTIVITY_LABEL[s.type] ?? 'Activity'} {s.durationMin} min{s.distanceKm ? ` · ${s.distanceKm} km` : ''}{s.kcal ? ` · ~${s.kcal} kcal` : ''}</span></li>
+            ))}
+          </ul>
+        </>
+      )}
+      <WeekBars days={walking.week.map((d) => ({ date: d.date, value: d.km }))} label="Walking distance, last 7 days" unit="km" color="bg-health-strong" />
+      {open ? (
+        <form className="mt-2 flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void log(); }}>
+          <label className="flex items-center gap-1"><span className="sr-only">Minutes</span><input type="number" inputMode="numeric" min={1} max={1440} value={mins} onChange={(e) => setMins(e.target.value)} className="!h-10 !w-16 text-right" />min</label>
+          <label className="flex items-center gap-1"><span className="sr-only">Distance in km</span><input type="number" inputMode="decimal" min={0} max={300} step="0.1" value={km} onChange={(e) => setKm(e.target.value)} placeholder="km" className="!h-10 !w-16 text-right" /></label>
+          <Button size="sm" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        </form>
+      ) : (
+        <Button size="sm" variant="ghost" className="mt-2 self-start" onClick={() => setOpen(true)}><Plus aria-hidden className="size-4" />Log a walk</Button>
+      )}
+    </Widget>
+  );
+}
+
+// ── To-do list (today's tasks) ──
+
+export interface DashTask { id: string; title: string; done: boolean; priority: number }
+
+/** Ticks and new tasks show at once; the server confirms in the background, and a failure is undone. */
+export function TodoWidget({ date, tasks, setTasks, onChanged }: { date: string; tasks: DashTask[]; setTasks: (fn: (t: DashTask[]) => DashTask[]) => void; onChanged: () => void }) {
+  const toast = useToast();
+  const [title, setTitle] = useState('');
+  const done = tasks.filter((t) => t.done).length;
+  const toggle = async (t: DashTask) => {
+    setTasks((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)));
+    try { await api.patch(`/api/tasks/${t.id}`, { status: t.done ? 'NOT_STARTED' : 'COMPLETED' }); }
+    catch (e) { setTasks((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: t.done } : x))); toast(e instanceof Error ? e.message : 'Could not save'); }
+  };
+  const add = async () => {
+    const text = title.trim();
+    if (!text) return;
+    const temp = `new-${Date.now()}`;
+    setTasks((xs) => [...xs, { id: temp, title: text, done: false, priority: 2 }]);
+    setTitle('');
+    try {
+      const t = await api.post<{ id: string }>('/api/tasks', { title: text, date });
+      setTasks((xs) => xs.map((x) => (x.id === temp ? { ...x, id: t.id } : x)));
+      onChanged();
+    } catch (e) { setTasks((xs) => xs.filter((x) => x.id !== temp)); setTitle(text); toast(e instanceof Error ? e.message : 'Could not add'); }
+  };
+  return (
+    <Widget to="/planner" title="To-do" icon={<ListTodo />} tone="bg-productivity-soft text-productivity-strong"
+      aside={tasks.length > 0 ? <span className="text-xs tabular-nums text-ink-muted">{done}/{tasks.length} done</span> : undefined}>
+      {tasks.length === 0 ? <p className="mb-2 text-ink-muted">Nothing on today's list. Add a task below.</p> : (
+        <ul className="mb-2 max-h-56 flex-1 space-y-1 overflow-y-auto pr-0.5">
+          {tasks.map((t) => (
+            <li key={t.id}>
+              <button type="button" role="checkbox" aria-checked={t.done} disabled={t.id.startsWith('new-')} onClick={() => void toggle(t)}
+                className={cx('flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors', t.done ? 'bg-productivity-soft/80' : 'bg-white/60 hover:bg-white/90')}>
+                <span aria-hidden className={cx('grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-productivity-strong bg-productivity-strong text-white' : 'border-ink-faint bg-white')}>
+                  {t.done && <Check className="size-3.5" strokeWidth={3} />}
+                </span>
+                <span className={cx('min-w-0 flex-1 truncate font-medium text-ink', t.done && 'text-ink-muted line-through decoration-ink/30')}>{t.title}</span>
+                {t.priority === 3 && !t.done && <span className="rounded bg-highlight-soft px-1 text-[11px] font-semibold text-highlight-strong">High</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="mt-auto flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <label className="sr-only" htmlFor="todo-new">New task for today</label>
+        <input id="todo-new" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task" className="!h-10 min-w-0 flex-1" />
+        <Button size="sm" type="submit" disabled={!title.trim()} aria-label="Add task"><Plus aria-hidden className="size-4" /></Button>
+      </form>
+    </Widget>
+  );
+}
+
+// ── Health tracker: today's goals at a glance ──
+
+export interface DashHealth { weightKg: number | null; weighedAt: string | null; bmi: number | null; weekWaterMl: Array<{ date: string; ml: number | null }> }
+
+export function HealthWidget({ date, water, steps, checklist, food, health, className }: {
+  date: string; water: DashWater; steps: DashSteps; checklist: DashCheck[]; food: DashFood; health: DashHealth; className?: string;
+}) {
+  const saver = useTodaySaver();
+  const ml = saver.water(date, water.consumedMl);
+  const doneCount = checklist.filter((h) => saver.habit(date, h.id, { done: h.done }).done).length;
+  const kcal = food.totals?.calories ?? null;
+  const rows: Array<{ label: string; value: string; pct: number | null; color: string }> = [
+    !water.hasData && ml === 0
+      ? { label: 'Water', value: 'No data yet', pct: null, color: 'bg-[#3b82f6]' }
+      : { label: 'Water', value: water.targetMl ? `${litres(ml)} of ${litres(water.targetMl)}` : litres(ml), pct: water.targetMl ? (ml / water.targetMl) * 100 : null, color: 'bg-[#3b82f6]' },
+    { label: 'Steps', value: steps.today === null ? 'No data yet' : `${steps.today.toLocaleString('en-IN')}${steps.target ? ` of ${steps.target.toLocaleString('en-IN')}` : ''}`, pct: steps.today !== null && steps.target ? (steps.today / steps.target) * 100 : null, color: 'bg-fitness-strong' },
+    { label: 'Activities', value: checklist.length ? `${doneCount} of ${checklist.length}` : 'None today', pct: checklist.length ? (doneCount / checklist.length) * 100 : null, color: 'bg-health-strong' },
+    { label: 'Food', value: kcal === null ? 'No data yet' : `${Math.round(kcal)}${food.calorieTarget ? ` of ${food.calorieTarget}` : ''} kcal`, pct: kcal !== null && food.calorieTarget ? (kcal / food.calorieTarget) * 100 : null, color: 'bg-highlight-strong' },
+  ];
+  const met = rows.filter((r) => r.pct !== null && r.pct >= 100 && r.label !== 'Food').length;
+  return (
+    <Widget to="/health" title="Health tracker" icon={<HeartPulse />} tone="bg-[#fce7f3] text-[#be185d]" className={className}
+      aside={<span className="text-xs tabular-nums text-ink-muted">{met} of 3 goals met</span>}>
+      <ul className="grid flex-1 content-start gap-2">
+        {rows.map((r) => (
+          <li key={r.label}>
+            <p className="mb-1 flex justify-between gap-2 text-xs"><span className="font-semibold text-ink">{r.label}</span><span className="tabular-nums text-ink-muted">{r.value}</span></p>
+            {r.pct === null ? <div aria-hidden className="h-2 rounded-full bg-white/70" /> : <Meter value={r.pct} color={r.color} label={`${r.label}: ${r.value}`} />}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 flex flex-wrap gap-x-3 text-xs text-ink-muted">
+        {health.weightKg !== null ? <span>Weight <b className="text-ink">{health.weightKg} kg</b>{health.weighedAt ? ` · ${DateTime.fromISO(health.weighedAt).toFormat('d LLL')}` : ''}</span> : <span>No weight logged yet</span>}
+        {health.bmi !== null && <span>BMI <b className="text-ink">{health.bmi}</b></span>}
+        <span>Calories are estimates</span>
+      </p>
     </Widget>
   );
 }

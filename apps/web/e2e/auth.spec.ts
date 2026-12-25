@@ -8,7 +8,7 @@ test('new account: empty states, survives refresh, sign out and back in', async 
 
   // A new account shows empty states, never invented numbers.
   await expect(page.getByRole('region', { name: 'Food today' })).toContainText('No data yet');
-  await expect(page.getByText('0%')).toHaveCount(0);
+  await expect(page.getByText(/(^|[^\d.])0%/)).toHaveCount(0); // a standalone 0%, not "80% humidity"
 
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Asha');

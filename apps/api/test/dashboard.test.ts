@@ -22,7 +22,15 @@ describe('dashboard (one call)', () => {
     expect(d.checklist).toEqual([]);
     expect(d.reading).toBeNull();
     expect(d.weather).toHaveProperty('error'); // source unreachable and nothing cached: a message, no made-up weather
-    for (const gone of ['scores', 'agenda', 'tasks', 'week', 'mood', 'activity', 'heatmap']) expect(d).not.toHaveProperty(gone);
+    for (const gone of ['scores', 'agenda', 'week', 'mood', 'activity', 'heatmap']) expect(d).not.toHaveProperty(gone);
+    // Steps, walking, to-do and health cards: empty means null/[] — never a made-up 0.
+    expect(d.tasks).toEqual([]);
+    expect(d.steps.today).toBeNull();
+    expect(d.steps.week).toHaveLength(7);
+    expect(d.steps.week.every((x: { steps: number | null }) => x.steps === null)).toBe(true);
+    expect(d.walking.sessions).toEqual([]);
+    expect(d.health.weightKg).toBeNull();
+    expect(d.health.bmi).toBeNull();
   });
 
   it('has today’s food, water, checklist and reading; served from cache until something changes', async () => {
